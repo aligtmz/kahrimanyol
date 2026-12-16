@@ -52,6 +52,23 @@ li a{color:var(--g);font-weight:600;font-size:14px;white-space:nowrap}
 .sug li.on,.sug li:hover{background:var(--g2)}
 details{margin-top:10px}summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--g)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+#scan{position:fixed;inset:0;background:#000;z-index:1000;display:flex;flex-direction:column}
+#scan[hidden]{display:none}
+#scan video{flex:1;width:100%;object-fit:cover;min-height:0}
+#scan .frame{position:absolute;left:8%;right:8%;top:32%;height:22%;border:3px solid var(--acc);border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.35);pointer-events:none}
+#scan .bar{background:#111;color:#fff;padding:14px;display:grid;gap:10px}
+#scanMsg{font-size:16px;font-weight:600;min-height:24px}
+#scanMsg.ok{color:#7ee2b8}#scanMsg.no{color:#ffb4a8}
+#pick{display:grid;gap:6px;max-height:34vh;overflow:auto}
+#pick button{background:#222;color:#fff;text-align:left;font-weight:500;font-size:15px;padding:8px 12px;min-height:44px}
+.man{display:flex;gap:8px}.man input{flex:1}
+.big{width:100%;background:var(--acc);color:#fff;font-size:18px;margin-top:10px}
+li.done .n{background:#2e7d32}
+li.done .t{color:var(--mut);text-decoration:line-through}
+li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
+.ord{display:inline-block;background:var(--g2);color:var(--g);font-weight:700;font-size:12px;border-radius:6px;padding:1px 6px;margin-right:6px;text-decoration:none}
+.undo{background:none;color:var(--mut);font-size:13px;min-height:32px;padding:0 6px;text-decoration:underline}
+.prog{height:8px;border-radius:4px;background:#edf1ef;overflow:hidden;margin:6px 0 10px}.prog i{display:block;height:100%;background:#2e7d32;width:0}
 </style>
 </head>
 <body>
@@ -62,7 +79,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;font-size:14px;co
     <label for="adr">Teslimat adresleri (her satıra bir adres)</label>
     <textarea id="adr" placeholder="Örn:&#10;Denizköşkler Mah. Gümüşsuyu Cad. No:12&#10;Merkez Mah. Reşitpaşa Cad. 5&#10;Ambarlı Mah. Petrol Cad. No 30" autocomplete="off" aria-controls="sug"></textarea>
     <ul id="sug" class="sug" role="listbox" aria-label="Adres önerileri" hidden></ul>
-    <p class="hint">Yazarken alttan öneri seç: konum tam nokta olarak kaydedilir. İlçe yazmazsan sona otomatik eklenir. Yandex ya da Google Maps konum linki veya "40.99, 28.72" gibi koordinat da yapıştırabilirsin.</p>
+    <p class="hint"><b>Sipariş no'yu adresin başına yaz:</b> <i>423937342 - Talatpaşa Mah. 1000. Sk. No 47</i>. Teslimatta paketin barkodu okutulunca o durak ✓ olur. Yazarken alttan öneri seç: konum tam nokta olarak kaydedilir. İlçe yazmazsan sona otomatik eklenir. Yandex ya da Google Maps konum linki veya "40.99, 28.72" gibi koordinat da yapıştırabilirsin.</p>
     <button class="go" id="go">Rota oluştur</button>
     <div class="row"><button class="sec" id="clr">Temizle</button></div>
     <div id="status"></div>
@@ -80,9 +97,21 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;font-size:14px;co
     <div class="sum"><div><b id="km">–</b><span>toplam yol</span></div><div><b id="min">–</b><span>tahmini sürüş</span></div><div><b id="cnt">–</b><span>teslimat</span></div></div>
     <ol id="list"></ol>
     <div id="links"></div>
+    <button class="big" id="scanBtn">📷 Teslimat okut</button>
+    <div class="row"><button class="sec" id="restBtn">Kalan duraklarla Yandex'te aç</button><button class="sec" id="repBtn">Teslim raporunu paylaş</button></div>
   </section>
 </div>
 <div id="map"></div>
+<div id="scan" hidden>
+  <video id="vid" playsinline muted></video>
+  <div class="frame"></div>
+  <div class="bar">
+    <div id="scanMsg">Paketin barkodunu turuncu çerçeveye getir…</div>
+    <div id="pick"></div>
+    <div class="man"><input id="manNo" inputmode="numeric" placeholder="Okumuyorsa sipariş no'yu yaz"><button class="sec" id="manBtn">Tamam</button></div>
+    <button class="sec" id="scanClose">Kapat</button>
+  </div>
+</div>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -106,7 +135,7 @@ const status=(t,bad)=>{$('status').textContent=t;$('status').className=bad?'bad'
 // Dükkânı uzun basışla taşı
 map.on('contextmenu',e=>{store.set('shopPt',{lat:e.latlng.lat,lon:e.latlng.lng,name:'Dükkân (haritadan seçildi)'});status('Dükkân konumu kaydedildi. Rotayı yeniden oluştur.');L.marker(e.latlng,{icon:pin('D',1)}).addTo(layer)});
 $('shopReset').onclick=()=>{store.set('shopPt',null);status('Dükkân konumu sıfırlandı.')};
-$('clr').onclick=()=>{$('adr').value='';store.set('adr','');layer.clearLayers();$('res').hidden=true;status('')};
+$('clr').onclick=()=>{$('adr').value='';store.set('adr','');store.set('route',null);store.set('done',{});route=null;done={};layer.clearLayers();$('res').hidden=true;status('')};
 
 // Koordinat, Google Maps ya da Yandex linki
 function parseCoords(s){
@@ -135,6 +164,8 @@ async function nominatim(q){
   const j=await r.json();const v=j[0]?{lat:+j[0].lat,lon:+j[0].lon,name:j[0].display_name}:null;
   if(v){cache[q]=v;store.set('geo',cache)}return v;
 }
+// Satır başındaki sipariş no: "423937342 - adres"
+function splitOrd(line){const m=line.match(/^\s*#?(\d{6,})\s*[-–—|:,;]?\s*(.*)$/);return m&&m[2]?{ord:m[1],addr:m[2].trim()}:{ord:'',addr:line.trim()}}
 // Yazarken adres önerisi (Photon, OpenStreetMap)
 const picked=store.get('picked',{});
 const DOORNO=/\b(no|numara)\s*[:.]?\s*\d+\s*[a-zA-Z]?(\s*\/\s*\d+)?\b/i;
@@ -146,7 +177,7 @@ function renderSug(){
   $('sug').hidden=!sugItems.length;
 }
 async function suggest(){
-  const q=curLine().text.replace(DOORNO,'').trim();
+  const q=splitOrd(curLine().text).addr.replace(DOORNO,'').trim();
   if(q.length<3||parseCoords(q)){hideSug();return}
   const my=++sugSeq,b=store.get('shopPt',null)||{lat:40.98,lon:28.72};
   try{
@@ -165,9 +196,9 @@ async function suggest(){
 function chooseSug(i){
   const x=sugItems[i];if(!x)return;
   const ta=$('adr'),L=curLine(),door=x.hn?null:L.text.match(DOORNO);
-  const label=x.main+(door?' '+door[0].replace(/\s+/g,' '):'')+(x.sub?', '+x.sub:'');
-  ta.value=ta.value.slice(0,L.s)+label+ta.value.slice(L.e);
-  const end=L.s+label.length;ta.setSelectionRange(end,end);ta.focus();
+  const pre=splitOrd(L.text).ord;const label=x.main+(door?' '+door[0].replace(/\s+/g,' '):'')+(x.sub?', '+x.sub:'');
+  const full=(pre?pre+' - ':'')+label;ta.value=ta.value.slice(0,L.s)+full+ta.value.slice(L.e);
+  const end=L.s+full.length;ta.setSelectionRange(end,end);ta.focus();
   store.set('adr',ta.value);
   picked[label]={lat:x.lat,lon:x.lon,name:label,exact:true};store.set('picked',picked);
   hideSug();
@@ -219,6 +250,122 @@ function ymLinks(seq){
   return out;
 }
 
+// ---- Rota durumu, teslimat okutma ----
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
+const hm=t=>new Date(t).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});
+let route=store.get('route',null),done=store.get('done',{});
+function drawMap(fit){
+  layer.clearLayers();const r=route,seq=[r.shop,...r.stops,r.shop];
+  if(r.geom)L.polyline(r.geom,{color:'#0f4c3a',weight:5,opacity:.85}).addTo(layer);
+  else L.polyline(seq.map(p=>[p.lat,p.lon]),{color:'#0f4c3a',weight:4,dashArray:'8 8'}).addTo(layer);
+  L.marker([r.shop.lat,r.shop.lon],{icon:pin('D',1)}).bindPopup('Dükkân').addTo(layer);
+  r.stops.forEach((p,k)=>L.marker([p.lat,p.lon],{icon:pin(done[p.k]?'✓':k+1)}).bindPopup(esc((p.ord?p.ord+' · ':'')+p.label)).addTo(layer));
+  if(fit)map.fitBounds(L.latLngBounds(seq.map(p=>[p.lat,p.lon])),{padding:[30,30]});
+}
+function renderList(){
+  const r=route,n=r.stops.filter(p=>done[p.k]).length;
+  $('km').textContent=(r.dist/1000).toFixed(1).replace('.',',')+' km';
+  $('min').textContent=Math.round(r.dur/60)+' dk';
+  $('cnt').innerHTML=`${n}<small style="font-size:16px">/${r.stops.length}</small>`;
+  $('cnt').nextElementSibling.textContent='teslim edildi';
+  const yx=p=>`<a href="https://yandex.com.tr/maps/?pt=${p.lon},${p.lat}&z=17&l=map" target="_blank" rel="noopener">Haritada</a>`;
+  const row=(n,cls,t,sub,end)=>`<li class="${cls}"><div class="n${cls==='s'?' s':''}">${n}</div><div class="t">${t}${sub?`<small>${sub}</small>`:''}</div>${end||''}</li>`;
+  $('list').innerHTML=`<li style="display:block;border:0;padding:0"><div class="prog"><i style="width:${r.stops.length?n/r.stops.length*100:0}%"></i></div></li>`
+    +row('D','s','Dükkândan çık','')
+    +r.stops.map((p,k)=>{const d=done[p.k];const t=(p.ord?`<span class="ord">${esc(p.ord)}</span>`:'')+esc(p.label);
+      return d?row('✓','done',t,`Teslim edildi ${hm(d.t)}${d.code&&d.code!==p.ord?' · kod '+esc(d.code):''} <button class="undo" data-undo="${esc(p.k)}">Geri al</button>`,'')
+              :row(k+1,'',t,p.exact?'':'⚠ Yaklaşık konum: kontrol et',yx(p))}).join('')
+    +row('D','s','Dükkâna dön','')
+    +r.miss.map(m=>`<li><div class="n" style="background:var(--bad)">!</div><div class="t bad">${esc(m)}<small>Bulunamadı: rotaya eklenmedi</small></div></li>`).join('');
+  const links=ymLinks([r.shop,...r.stops,r.shop]);
+  $('links').innerHTML=links.map((u,i)=>`<a class="gm" href="${u}" target="_blank" rel="noopener">▶ Yandex'te başlat${links.length>1?` (bölüm ${i+1}/${links.length})`:''}</a>`).join('');
+}
+function showRoute(fit){drawMap(fit);renderList();$('res').hidden=false}
+$('list').addEventListener('click',e=>{const k=e.target.dataset&&e.target.dataset.undo;if(k){delete done[k];store.set('done',done);renderList();drawMap()}});
+function markDone(p,code){done[p.k]={t:Date.now(),code:code||''};store.set('done',done);renderList();drawMap()}
+function findStop(code){
+  const c=String(code).trim(),dg=c.replace(/\D/g,'');
+  return route.stops.find(p=>p.ord&&(c===p.ord||c.includes(p.ord)||(dg.length>=6&&p.ord.includes(dg))));
+}
+// Kalan duraklar: mevcut konumdan (Yandex'te boş başlangıç = konumum)
+$('restBtn').onclick=()=>{
+  if(!route)return;const rest=route.stops.filter(p=>!done[p.k]);
+  const f=p=>p.lat.toFixed(6)+','+p.lon.toFixed(6);
+  window.open('https://yandex.com.tr/maps/?rtt=auto&rtext=~'+[...rest.slice(0,18),route.shop].map(f).join('~'),'_blank');
+};
+// Gün sonu raporu
+$('repBtn').onclick=async()=>{
+  if(!route)return;const ok=route.stops.filter(p=>done[p.k]),no=route.stops.filter(p=>!done[p.k]);
+  const d=new Date().toLocaleDateString('tr-TR');
+  const txt=`KahrimanYol teslim raporu, ${d}\nTeslim edilen: ${ok.length}/${route.stops.length}\n\n`
+    +ok.map(p=>`✓ ${hm(done[p.k].t)} ${p.ord?p.ord+' · ':''}${p.label}`).join('\n')
+    +(no.length?`\n\nTeslim edilmeyen:\n`+no.map(p=>`✗ ${p.ord?p.ord+' · ':''}${p.label}`).join('\n'):'')
+    +(route.miss.length?`\n\nAdresi bulunamayan:\n`+route.miss.map(m=>'? '+m).join('\n'):'');
+  try{if(navigator.share){await navigator.share({text:txt});return}}catch(e){if(e.name==='AbortError')return}
+  window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');
+};
+// Kamera
+let reader=null,stream=null,detT=null,lastCode='',lastAt=0;
+const scanMsg=(t,c)=>{$('scanMsg').textContent=t;$('scanMsg').className=c||''};
+function loadZXing(){
+  if(window.ZXing)return Promise.resolve();
+  const tryLoad=v=>new Promise((ok,bad)=>{const sc=document.createElement('script');sc.src=`https://cdn.jsdelivr.net/npm/@zxing/library@${v}/umd/index.min.js`;sc.onload=ok;sc.onerror=bad;document.head.appendChild(sc)});
+  return tryLoad('0.21.3').catch(()=>tryLoad('0.20.0'));
+}
+function onCode(code){
+  code=String(code).trim();if(!code)return;
+  if(code===lastCode&&Date.now()-lastAt<3000)return;lastCode=code;lastAt=Date.now();
+  try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}
+  const p=findStop(code);
+  $('pick').innerHTML='';
+  if(p){
+    if(done[p.k]){scanMsg(`Bu paket zaten teslim edildi (${hm(done[p.k].t)}): ${p.label}`,'no');return}
+    markDone(p,code);const left=route.stops.filter(q=>!done[q.k]).length;
+    scanMsg(`✓ ${p.ord} teslim edildi: ${p.label}${left?` · ${left} durak kaldı`:' · Tüm teslimatlar bitti! 🎉'}`,'ok');
+    setTimeout(()=>{if(lastCode===code)stopScan()},1800);
+  }else{
+    const rest=route.stops.filter(q=>!done[q.k]);
+    scanMsg(`Okunan kod (${code}) hiçbir siparişle eşleşmedi. Hangi durak teslim edildi?`,'no');
+    $('pick').innerHTML=rest.map(q=>`<button data-k="${esc(q.k)}">${q.ord?esc(q.ord)+' · ':''}${esc(q.label)}</button>`).join('');
+    $('pick').onclick=e=>{const b=e.target.closest('button');if(!b)return;const q=route.stops.find(x=>x.k===b.dataset.k);markDone(q,code);$('pick').innerHTML='';scanMsg(`✓ ${q.label} teslim edildi`,'ok');setTimeout(stopScan,1500)};
+  }
+}
+async function startScan(){
+  if(!route){status('Önce rota oluştur.',1);return}
+  $('scan').hidden=false;scanMsg('Kamera açılıyor…');$('pick').innerHTML='';$('manNo').value='';lastCode='';
+  const v=$('vid');
+  try{
+    let native=false;
+    if('BarcodeDetector' in window){try{const f=await BarcodeDetector.getSupportedFormats();native=f.includes('code_128')}catch(e){}}
+    if(native){
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+      v.srcObject=stream;await v.play();
+      const det=new BarcodeDetector({formats:['code_128','code_39','ean_13','ean_8','itf','upc_a','qr_code','data_matrix']});
+      const loop=async()=>{if($('scan').hidden)return;try{const r=await det.detect(v);if(r[0])onCode(r[0].rawValue)}catch(e){}detT=setTimeout(loop,180)};loop();
+    }else{
+      await loadZXing();
+      const Z=window.ZXing,h=new Map();
+      h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.CODE_39,Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.ITF,Z.BarcodeFormat.QR_CODE]);
+      h.set(Z.DecodeHintType.TRY_HARDER,true);
+      reader=new Z.BrowserMultiFormatReader(h,250);
+      await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}},v,(res)=>{if(res)onCode(res.getText())});
+    }
+    scanMsg('Paketin barkodunu turuncu çerçeveye getir…');
+  }catch(e){
+    scanMsg(e&&e.name==='NotAllowedError'?'Kamera izni verilmedi. Tarayıcı ayarlarından bu siteye kamera izni ver ya da numarayı aşağıya yaz.':'Kamera açılamadı. Numarayı aşağıya elle yazabilirsin.','no');
+  }
+}
+function stopScan(){
+  clearTimeout(detT);try{reader&&reader.reset()}catch(e){}reader=null;
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  const v=$('vid');try{v.srcObject&&v.srcObject.getTracks&&v.srcObject.getTracks().forEach(t=>t.stop())}catch(e){}v.srcObject=null;
+  $('scan').hidden=true;
+}
+$('scanBtn').onclick=startScan;$('scanClose').onclick=stopScan;
+$('manBtn').onclick=()=>{const n=$('manNo').value.trim();if(n){lastCode='';onCode(n);$('manNo').value=''}};
+$('manNo').addEventListener('keydown',e=>{if(e.key==='Enter')$('manBtn').click()});
+if(route&&route.day===today()&&route.stops&&route.stops.length){setTimeout(()=>{showRoute(true);status('Bugünün rotası yüklendi.')},0)}
+
 $('go').onclick=async()=>{
   const lines=$('adr').value.split('\n').map(s=>s.trim()).filter(Boolean);
   if(!lines.length){status('Önce en az bir adres yaz.',1);return}
@@ -229,32 +376,17 @@ $('go').onclick=async()=>{
     const stops=[],miss=[];
     for(let i=0;i<lines.length;i++){
       status(`Adresler bulunuyor… ${i+1}/${lines.length}`);
-      const g=await geocode(lines[i]);
-      if(g)stops.push({...g,label:lines[i]});else miss.push(lines[i]);
+      const it=splitOrd(lines[i]);const g=await geocode(it.addr);
+      if(g)stops.push({...g,label:it.addr,ord:it.ord});else miss.push(lines[i]);
     }
     if(!stops.length)throw new Error('Hiçbir adres bulunamadı. Mahalle ve cadde adını kontrol et.');
     status('En kısa rota hesaplanıyor…');
     const pts=[shop,...stops];let tr,approx=false;
     try{tr=await osrmTrip(pts)}catch(e){tr=localTour(pts);approx=true}
-    const seq=[shop,...tr.order.map(i=>pts[i]),shop];
-    // Harita
-    if(tr.geom)L.polyline(tr.geom,{color:'#0f4c3a',weight:5,opacity:.85}).addTo(layer);
-    else L.polyline(seq.map(p=>[p.lat,p.lon]),{color:'#0f4c3a',weight:4,dashArray:'8 8'}).addTo(layer);
-    L.marker([shop.lat,shop.lon],{icon:pin('D',1)}).bindPopup('Dükkân').addTo(layer);
-    tr.order.forEach((pi,k)=>{const p=pts[pi];L.marker([p.lat,p.lon],{icon:pin(k+1)}).bindPopup(esc(p.label)).addTo(layer)});
-    map.fitBounds(L.latLngBounds(seq.map(p=>[p.lat,p.lon])),{padding:[30,30]});
-    // Liste
-    $('km').textContent=(tr.dist/1000).toFixed(1).replace('.',',')+' km';
-    $('min').textContent=Math.round(tr.dur/60)+' dk';
-    $('cnt').textContent=stops.length;
-    const li=(n,s,t,sub,p)=>`<li><div class="n${s?' s':''}">${n}</div><div class="t">${esc(t)}${sub?`<small>${sub}</small>`:''}</div>${p?`<a href="https://yandex.com.tr/maps/?pt=${p.lon},${p.lat}&z=17&l=map" target="_blank" rel="noopener">Haritada</a>`:''}</li>`;
-    $('list').innerHTML=li('D',1,'Dükkândan çık','',null)
-      +tr.order.map((pi,k)=>{const p=pts[pi];return li(k+1,0,p.label,p.exact?'':'⚠ Yaklaşık konum: kontrol et',p)}).join('')
-      +li('D',1,'Dükkâna dön','',null)
-      +miss.map(m=>`<li><div class="n" style="background:var(--bad)">!</div><div class="t bad">${esc(m)}<small>Bulunamadı: rotaya eklenmedi</small></div></li>`).join('');
-    const links=ymLinks(seq);
-    $('links').innerHTML=links.map((u,i)=>`<a class="gm" href="${u}" target="_blank" rel="noopener">▶ Yandex'te başlat${links.length>1?` (bölüm ${i+1}/${links.length})`:''}</a>`).join('');
-    $('res').hidden=false;
+    const ordered=tr.order.map(i=>pts[i]);
+    route={day:today(),shop,stops:ordered.map((p,k)=>({k:(p.ord||'s'+k)+'|'+k,ord:p.ord,label:p.label,lat:p.lat,lon:p.lon,exact:p.exact})),miss,dist:tr.dist,dur:tr.dur,geom:tr.geom};
+    done={};store.set('done',done);store.set('route',route);
+    showRoute(true);
     status(approx?'Yol servisine ulaşılamadı; rota kuş uçuşu mesafeyle hesaplandı.':(miss.length?`${miss.length} adres bulunamadı.`:'Rota hazır.'),approx||miss.length);
     if(innerWidth<900)$('res').scrollIntoView({behavior:'smooth'});
   }catch(e){status(e.message||'Bir hata oluştu, tekrar dene.',1)}
