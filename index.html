@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f4c3a">
+<title>KahrimanYol</title>
+<meta name="apple-mobile-web-app-title" content="KahrimanYol">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--g:#0f4c3a;--g2:#e8f3ee;--acc:#ff7a1a;--ink:#14201b;--mut:#5d6b65;--bad:#c62828}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:16px/1.5 Inter,system-ui,sans-serif;color:var(--ink);background:#f6f8f7}
+header{background:var(--g);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px}
+header h1{font-size:20px;margin:0;font-weight:800}
+header small{opacity:.8;margin-left:auto;font-size:13px}
+main{max-width:1100px;margin:0 auto;padding:14px;display:grid;gap:14px}
+@media(min-width:900px){main{grid-template-columns:380px 1fr;align-items:start}#map{height:calc(100vh - 110px)!important;position:sticky;top:14px}}
+.card{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+label{font-weight:600;font-size:14px;display:block;margin-bottom:6px}
+textarea,input{width:100%;font:16px Inter,sans-serif;border:1.5px solid #cfd8d4;border-radius:10px;padding:10px;background:#fff;color:var(--ink)}
+textarea{min-height:170px;resize:vertical}
+textarea:focus,input:focus,button:focus-visible{outline:3px solid #9fd3bf;outline-offset:1px}
+.hint{font-size:13px;color:var(--mut);margin:6px 0 0}
+button{font:600 16px Inter,sans-serif;border:0;border-radius:12px;min-height:48px;padding:0 16px;cursor:pointer}
+.go{background:var(--acc);color:#fff;width:100%;font-size:18px;margin-top:12px}
+.go:disabled{opacity:.6}
+.sec{background:var(--g2);color:var(--g)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#status{font-size:14px;margin-top:10px;color:var(--mut);min-height:20px}
+#map{height:55vh;border-radius:14px;overflow:hidden;z-index:0}
+.sum{display:flex;gap:18px;margin-bottom:10px}
+.sum b{display:block;font-size:26px;color:var(--g);line-height:1.1}
+.sum span{font-size:13px;color:var(--mut)}
+ol{list-style:none;padding:0;margin:0}
+ol li{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid #edf1ef}
+.n{flex:none;width:30px;height:30px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px}
+.n.s{background:var(--acc)}
+li .t{flex:1}
+li .t small{display:block;color:var(--mut);font-size:13px}
+li a{color:var(--g);font-weight:600;font-size:14px;white-space:nowrap}
+.bad{color:var(--bad)}
+.gm{display:block;text-align:center;background:var(--g);color:#fff;text-decoration:none;border-radius:12px;padding:13px;font-weight:700;margin-top:8px}
+.pin{width:30px;height:30px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font:800 14px Inter,sans-serif;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.pin.s{background:var(--acc)}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--g)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1>🛵 KahrimanYol</h1><small>Dükkân → teslimatlar → dükkân</small></header>
+<main>
+<div>
+  <section class="card">
+    <label for="adr">Teslimat adresleri (her satıra bir adres)</label>
+    <textarea id="adr" placeholder="Örn:&#10;Denizköşkler Mah. Gümüşsuyu Cad. No:12&#10;Merkez Mah. Reşitpaşa Cad. 5&#10;Ambarlı Mah. Petrol Cad. No 30"></textarea>
+    <p class="hint">İlçe yazmazsan sona otomatik eklenir. Google Maps konum linki ya da "40.99, 28.72" gibi koordinat da yapıştırabilirsin.</p>
+    <button class="go" id="go">Rota oluştur</button>
+    <div class="row"><button class="sec" id="clr">Temizle</button></div>
+    <div id="status"></div>
+    <details>
+      <summary>Ayarlar (dükkân adresi, ilçe)</summary>
+      <label for="shop" style="margin-top:10px">Dükkân adresi</label>
+      <input id="shop">
+      <p class="hint">Dükkân yanlış yerde çıkarsa haritada doğru yere <b>uzun bas</b> (bilgisayarda sağ tık): dükkân oraya taşınır.</p>
+      <label for="city" style="margin-top:10px">Varsayılan ilçe</label>
+      <input id="city">
+      <div class="row"><button class="sec" id="shopReset">Dükkân konumunu sıfırla</button></div>
+    </details>
+  </section>
+  <section class="card" id="res" hidden>
+    <div class="sum"><div><b id="km">–</b><span>toplam yol</span></div><div><b id="min">–</b><span>tahmini sürüş</span></div><div><b id="cnt">–</b><span>teslimat</span></div></div>
+    <ol id="list"></ol>
+    <div id="links"></div>
+  </section>
+</div>
+<div id="map"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('kr_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('kr_'+k,JSON.stringify(v))}catch(e){}}};
+const DEF_SHOP='Cihangir Mahallesi No 2A, Avcılar, İstanbul';
+$('shop').value=store.get('shop',DEF_SHOP);
+$('city').value=store.get('city','Avcılar, İstanbul');
+$('adr').value=store.get('adr','');
+['shop','city','adr'].forEach(k=>$(k).addEventListener('input',()=>{store.set(k,$(k).value);if(k==='shop')store.set('shopPt',null)}));
+
+const map=L.map('map',{zoomControl:true}).setView([40.98,28.72],13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+let layer=L.layerGroup().addTo(map);
+const pin=(n,s)=>L.divIcon({className:'',html:`<div class="pin${s?' s':''}">${n}</div>`,iconSize:[30,30],iconAnchor:[15,15]});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const status=(t,bad)=>{$('status').textContent=t;$('status').className=bad?'bad':''};
+
+// Dükkânı uzun basışla taşı
+map.on('contextmenu',e=>{store.set('shopPt',{lat:e.latlng.lat,lon:e.latlng.lng,name:'Dükkân (haritadan seçildi)'});status('Dükkân konumu kaydedildi. Rotayı yeniden oluştur.');L.marker(e.latlng,{icon:pin('D',1)}).addTo(layer)});
+$('shopReset').onclick=()=>{store.set('shopPt',null);status('Dükkân konumu sıfırlandı.')};
+$('clr').onclick=()=>{$('adr').value='';store.set('adr','');layer.clearLayers();$('res').hidden=true;status('')};
+
+// Koordinat ya da Google Maps linki
+function parseCoords(s){
+  const m=s.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/)||s.match(/[?&](?:q|ll|query)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/)||s.match(/^\s*(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)\s*$/);
+  return m?{lat:+m[1],lon:+m[2],name:'Koordinat',exact:true}:null;
+}
+const lc=s=>s.toLocaleLowerCase('tr');
+function withCity(a){const c=$('city').value.trim();return (!c||lc(a).includes('istanbul')||lc(a).includes(lc(c.split(',')[0])))?a:a+', '+c}
+function variants(a){
+  const full=withCity(a),out=[full];
+  const noNo=full.replace(/\b(no|numara|daire|d|kat|k)\s*[:.]?\s*\d+\s*[a-zA-Z]?\b/gi,'').replace(/\s*,\s*,/g,',').replace(/\s{2,}/g,' ');
+  if(noNo!==full)out.push(noNo);
+  const parts=noNo.split(',').map(s=>s.trim()).filter(Boolean);
+  if(parts.length>2)out.push(parts.slice(1).join(', '));
+  const mah=noNo.match(/[\wçğıöşüÇĞİÖŞÜ]+\s+(mah(alle(si)?)?\.?)/i);
+  if(mah)out.push(mah[0]+', '+($('city').value||'İstanbul'));
+  return [...new Set(out)];
+}
+let lastCall=0;
+async function nominatim(q){
+  const cache=store.get('geo',{});if(cache[q])return cache[q];
+  const wait=1100-(Date.now()-lastCall);if(wait>0)await sleep(wait);lastCall=Date.now();
+  const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=tr&accept-language=tr&viewbox=28.3,41.35,29.6,40.8&q='+encodeURIComponent(q);
+  const r=await fetch(u,{headers:{'Accept':'application/json'}});if(!r.ok)throw new Error('Adres servisi yanıt vermedi');
+  const j=await r.json();const v=j[0]?{lat:+j[0].lat,lon:+j[0].lon,name:j[0].display_name}:null;
+  if(v){cache[q]=v;store.set('geo',cache)}return v;
+}
+async function geocode(a){
+  const c=parseCoords(a);if(c)return c;
+  const vs=variants(a);
+  for(let i=0;i<vs.length;i++){const v=await nominatim(vs[i]);if(v)return {...v,exact:i===0}}
+  return null;
+}
+
+// Yedek: düz çizgi mesafesiyle en yakın komşu + 2-opt
+const hav=(a,b)=>{const R=6371e3,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r,x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+function localTour(pts){
+  const n=pts.length,left=new Set([...Array(n).keys()].slice(1)),t=[0];
+  while(left.size){const l=t[t.length-1];let best,bd=1e18;for(const j of left){const d=hav(pts[l],pts[j]);if(d<bd){bd=d;best=j}}t.push(best);left.delete(best)}
+  t.push(0);let imp=true;
+  while(imp){imp=false;for(let i=1;i<t.length-2;i++)for(let k=i+1;k<t.length-1;k++){
+    const d=hav(pts[t[i-1]],pts[t[i]])+hav(pts[t[k]],pts[t[k+1]])-hav(pts[t[i-1]],pts[t[k]])-hav(pts[t[i]],pts[t[k+1]]);
+    if(d>1){t.splice(i,k-i+1,...t.slice(i,k+1).reverse());imp=true}}}
+  let dist=0;for(let i=0;i<t.length-1;i++)dist+=hav(pts[t[i]],pts[t[i+1]])*1.35;
+  return {order:t.slice(1,-1),dist,dur:dist/7,geom:null};
+}
+async function osrmTrip(pts){
+  const c=pts.map(p=>p.lon.toFixed(6)+','+p.lat.toFixed(6)).join(';');
+  const r=await fetch(`https://router.project-osrm.org/trip/v1/driving/${c}?roundtrip=true&source=first&overview=full&geometries=geojson`);
+  const j=await r.json();if(j.code!=='Ok')throw new Error(j.code);
+  const pos=j.waypoints.map((w,i)=>[w.waypoint_index,i]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]).filter(i=>i!==0);
+  return {order:pos,dist:j.trips[0].distance,dur:j.trips[0].duration,geom:j.trips[0].geometry.coordinates.map(([x,y])=>[y,x])};
+}
+function gmLinks(seq){
+  const f=p=>p.lat.toFixed(6)+','+p.lon.toFixed(6),out=[];
+  for(let i=0;i<seq.length-1;i+=9){
+    const part=seq.slice(i,Math.min(i+10,seq.length));
+    const wp=part.slice(1,-1).map(f).join('|');
+    out.push('https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+f(part[0])+'&destination='+f(part[part.length-1])+(wp?'&waypoints='+encodeURIComponent(wp):''));
+  }
+  return out;
+}
+
+$('go').onclick=async()=>{
+  const lines=$('adr').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  if(!lines.length){status('Önce en az bir adres yaz.',1);return}
+  $('go').disabled=true;layer.clearLayers();$('res').hidden=true;
+  try{
+    let shop=store.get('shopPt',null);
+    if(!shop){status('Dükkân konumu bulunuyor…');shop=await geocode($('shop').value);if(!shop)throw new Error('Dükkân adresi bulunamadı. Ayarlar\'dan düzelt ya da haritada uzun basarak işaretle.');store.set('shopPt',shop)}
+    const stops=[],miss=[];
+    for(let i=0;i<lines.length;i++){
+      status(`Adresler bulunuyor… ${i+1}/${lines.length}`);
+      const g=await geocode(lines[i]);
+      if(g)stops.push({...g,label:lines[i]});else miss.push(lines[i]);
+    }
+    if(!stops.length)throw new Error('Hiçbir adres bulunamadı. Mahalle ve cadde adını kontrol et.');
+    status('En kısa rota hesaplanıyor…');
+    const pts=[shop,...stops];let tr,approx=false;
+    try{tr=await osrmTrip(pts)}catch(e){tr=localTour(pts);approx=true}
+    const seq=[shop,...tr.order.map(i=>pts[i]),shop];
+    // Harita
+    if(tr.geom)L.polyline(tr.geom,{color:'#0f4c3a',weight:5,opacity:.85}).addTo(layer);
+    else L.polyline(seq.map(p=>[p.lat,p.lon]),{color:'#0f4c3a',weight:4,dashArray:'8 8'}).addTo(layer);
+    L.marker([shop.lat,shop.lon],{icon:pin('D',1)}).bindPopup('Dükkân').addTo(layer);
+    tr.order.forEach((pi,k)=>{const p=pts[pi];L.marker([p.lat,p.lon],{icon:pin(k+1)}).bindPopup(esc(p.label)).addTo(layer)});
+    map.fitBounds(L.latLngBounds(seq.map(p=>[p.lat,p.lon])),{padding:[30,30]});
+    // Liste
+    $('km').textContent=(tr.dist/1000).toFixed(1).replace('.',',')+' km';
+    $('min').textContent=Math.round(tr.dur/60)+' dk';
+    $('cnt').textContent=stops.length;
+    const li=(n,s,t,sub,p)=>`<li><div class="n${s?' s':''}">${n}</div><div class="t">${esc(t)}${sub?`<small>${sub}</small>`:''}</div>${p?`<a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}" target="_blank" rel="noopener">Haritada</a>`:''}</li>`;
+    $('list').innerHTML=li('D',1,'Dükkândan çık','',null)
+      +tr.order.map((pi,k)=>{const p=pts[pi];return li(k+1,0,p.label,p.exact?'':'⚠ Yaklaşık konum: kontrol et',p)}).join('')
+      +li('D',1,'Dükkâna dön','',null)
+      +miss.map(m=>`<li><div class="n" style="background:var(--bad)">!</div><div class="t bad">${esc(m)}<small>Bulunamadı: rotaya eklenmedi</small></div></li>`).join('');
+    const links=gmLinks(seq);
+    $('links').innerHTML=links.map((u,i)=>`<a class="gm" href="${u}" target="_blank" rel="noopener">▶ Google Maps'te başlat${links.length>1?` (bölüm ${i+1}/${links.length})`:''}</a>`).join('');
+    $('res').hidden=false;
+    status(approx?'Yol servisine ulaşılamadı; rota kuş uçuşu mesafeyle hesaplandı.':(miss.length?`${miss.length} adres bulunamadı.`:'Rota hazır.'),approx||miss.length);
+    if(innerWidth<900)$('res').scrollIntoView({behavior:'smooth'});
+  }catch(e){status(e.message||'Bir hata oluştu, tekrar dene.',1)}
+  $('go').disabled=false;
+};
+}
+</script>
+</body>
+</html>
