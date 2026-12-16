@@ -45,6 +45,11 @@ li a{color:var(--g);font-weight:600;font-size:14px;white-space:nowrap}
 .gm{display:block;text-align:center;background:var(--g);color:#fff;text-decoration:none;border-radius:12px;padding:13px;font-weight:700;margin-top:8px}
 .pin{width:30px;height:30px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font:800 14px Inter,sans-serif;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .pin.s{background:var(--acc)}
+.sug{list-style:none;margin:4px 0 0;padding:0;border:1.5px solid #cfd8d4;border-radius:10px;background:#fff;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,.08)}
+.sug li{padding:10px 12px;border-top:1px solid #edf1ef;cursor:pointer;font-size:15px;line-height:1.3}
+.sug li:first-child{border-top:0}
+.sug li small{display:block;color:var(--mut);font-size:13px}
+.sug li.on,.sug li:hover{background:var(--g2)}
 details{margin-top:10px}summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--g)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -55,8 +60,9 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;font-size:14px;co
 <div>
   <section class="card">
     <label for="adr">Teslimat adresleri (her satıra bir adres)</label>
-    <textarea id="adr" placeholder="Örn:&#10;Denizköşkler Mah. Gümüşsuyu Cad. No:12&#10;Merkez Mah. Reşitpaşa Cad. 5&#10;Ambarlı Mah. Petrol Cad. No 30"></textarea>
-    <p class="hint">İlçe yazmazsan sona otomatik eklenir. Google Maps konum linki ya da "40.99, 28.72" gibi koordinat da yapıştırabilirsin.</p>
+    <textarea id="adr" placeholder="Örn:&#10;Denizköşkler Mah. Gümüşsuyu Cad. No:12&#10;Merkez Mah. Reşitpaşa Cad. 5&#10;Ambarlı Mah. Petrol Cad. No 30" autocomplete="off" aria-controls="sug"></textarea>
+    <ul id="sug" class="sug" role="listbox" aria-label="Adres önerileri" hidden></ul>
+    <p class="hint">Yazarken alttan öneri seç: konum tam nokta olarak kaydedilir. İlçe yazmazsan sona otomatik eklenir. Google Maps konum linki ya da "40.99, 28.72" gibi koordinat da yapıştırabilirsin.</p>
     <button class="go" id="go">Rota oluştur</button>
     <div class="row"><button class="sec" id="clr">Temizle</button></div>
     <div id="status"></div>
@@ -128,7 +134,55 @@ async function nominatim(q){
   const j=await r.json();const v=j[0]?{lat:+j[0].lat,lon:+j[0].lon,name:j[0].display_name}:null;
   if(v){cache[q]=v;store.set('geo',cache)}return v;
 }
+// Yazarken adres önerisi (Photon, OpenStreetMap)
+const picked=store.get('picked',{});
+const DOORNO=/\b(no|numara)\s*[:.]?\s*\d+\s*[a-zA-Z]?(\s*\/\s*\d+)?\b/i;
+let sugT,sugSeq=0,sugItems=[],sugIdx=-1;
+function curLine(){const ta=$('adr'),v=ta.value,p=ta.selectionStart;const s=v.lastIndexOf('\n',p-1)+1;let e=v.indexOf('\n',p);if(e<0)e=v.length;return {s,e,text:v.slice(s,e)}}
+function hideSug(){sugSeq++;$('sug').hidden=true;$('sug').innerHTML='';sugItems=[];sugIdx=-1}
+function renderSug(){
+  $('sug').innerHTML=sugItems.map((x,i)=>`<li role="option" data-i="${i}" aria-selected="${i===sugIdx}" class="${i===sugIdx?'on':''}">${esc(x.main)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</li>`).join('');
+  $('sug').hidden=!sugItems.length;
+}
+async function suggest(){
+  const q=curLine().text.replace(DOORNO,'').trim();
+  if(q.length<3||parseCoords(q)){hideSug();return}
+  const my=++sugSeq,b=store.get('shopPt',null)||{lat:40.98,lon:28.72};
+  try{
+    const r=await fetch(`https://photon.komoot.io/api/?limit=6&zoom=14&location_bias_scale=0.1&bbox=28.0,40.8,29.9,41.6&lat=${b.lat}&lon=${b.lon}&q=`+encodeURIComponent(q));
+    const j=await r.json();if(my!==sugSeq)return;
+    const seen=new Set();
+    sugItems=j.features.map(f=>{
+      const p=f.properties,road=[p.street,p.housenumber].filter(Boolean).join(' ');
+      const main=p.name||road;
+      const sub=[...new Set([p.name&&p.name!==p.street?road:'',p.district?p.district+' Mah.':'',p.city].filter(Boolean))].join(', ');
+      return {main,sub,hn:!!p.housenumber,lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0]};
+    }).filter(x=>{const k=x.main+'|'+x.sub;if(!x.main||seen.has(k))return false;seen.add(k);return true}).slice(0,5);
+    sugIdx=-1;renderSug();
+  }catch(e){if(my===sugSeq)hideSug()}
+}
+function chooseSug(i){
+  const x=sugItems[i];if(!x)return;
+  const ta=$('adr'),L=curLine(),door=x.hn?null:L.text.match(DOORNO);
+  const label=x.main+(door?' '+door[0].replace(/\s+/g,' '):'')+(x.sub?', '+x.sub:'');
+  ta.value=ta.value.slice(0,L.s)+label+ta.value.slice(L.e);
+  const end=L.s+label.length;ta.setSelectionRange(end,end);ta.focus();
+  store.set('adr',ta.value);
+  picked[label]={lat:x.lat,lon:x.lon,name:label,exact:true};store.set('picked',picked);
+  hideSug();
+}
+$('adr').addEventListener('input',()=>{clearTimeout(sugT);sugT=setTimeout(suggest,300)});
+$('adr').addEventListener('keydown',e=>{
+  if($('sug').hidden)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=sugItems.length;sugIdx=e.key==='ArrowDown'?(sugIdx+1)%n:(sugIdx-1+n)%n;renderSug()}
+  else if(e.key==='Enter'&&sugIdx>=0){e.preventDefault();chooseSug(sugIdx)}
+  else if(e.key==='Escape')hideSug();
+});
+$('adr').addEventListener('blur',()=>setTimeout(hideSug,200));
+$('sug').addEventListener('pointerdown',e=>{const li=e.target.closest('li');if(li){e.preventDefault();chooseSug(+li.dataset.i)}});
+
 async function geocode(a){
+  const pk=picked[a.trim()];if(pk)return pk;
   const c=parseCoords(a);if(c)return c;
   const vs=variants(a);
   for(let i=0;i<vs.length;i++){const v=await nominatim(vs[i]);if(v)return {...v,exact:i===0}}
