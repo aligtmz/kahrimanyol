@@ -85,6 +85,15 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{background:var(--g2);color:var(--ink);font-weight:500;font-size:14px;min-height:36px;padding:4px 10px;border-radius:8px;text-align:left}
 .cam{background:var(--g);color:#fff;width:100%;margin-top:8px}
+.cs{background:#c2185b;color:#fff;width:100%;margin-top:8px}
+#csBox{margin-top:10px;border:1.5px solid #cfd8d4;border-radius:12px;padding:10px;display:grid;gap:8px}
+#csChips button.on{background:var(--g);color:#fff}
+#csList{max-height:50vh;overflow:auto;display:grid;gap:4px}
+#csList label{display:flex;gap:10px;align-items:flex-start;font-weight:500;font-size:14px;margin:0;padding:8px;border-radius:8px;background:#f6f8f7;line-height:1.3}
+#csList label.in{opacity:.55}
+#csList input{width:22px;height:22px;flex:none;margin-top:1px}
+#csList small{display:block;color:var(--mut)}
+.tel{display:inline-block;margin-top:2px;font-weight:600;color:var(--g)}
 </style>
 </head>
 <body>
@@ -97,6 +106,15 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
     <ul id="sug" class="sug" role="listbox" aria-label="Adres önerileri" hidden></ul>
     <p class="hint"><b>Etiketteki barkodun altındaki numarayı adresin başına yaz:</b> <i>469037673 - Talatpaşa Mah. 1000. Sk. No 47</i>. Paneldeki diğer numarayı da eklemek istersen: <i>423937342/469037673 - …</i>. Teslimatta paketin barkodu okutulunca o durak ✓ olur. Yazarken alttan öneri seç: konum tam nokta olarak kaydedilir. İlçe yazmazsan sona otomatik eklenir. Yandex ya da Google Maps konum linki veya "40.99, 28.72" gibi koordinat da yapıştırabilirsin.</p>
     <button class="cam" id="ocrBtn">📷 Etiketten adres ekle</button>
+    <button class="cs" id="csBtn">🌸 ÇiçekSepeti'nden bugünün siparişlerini çek</button>
+    <div id="csBox" hidden>
+      <div id="csMsg"></div>
+      <div class="chips" id="csChips"></div>
+      <div class="row" style="margin:0"><button class="sec" id="csAll">Görünenlerin hepsini seç</button><button class="sec" id="csNone">Seçimi kaldır</button></div>
+      <div id="csList"></div>
+      <button class="go" id="csAdd" style="margin:0">Seçilenleri listeye ekle</button>
+      <div class="row" style="margin:0"><button class="sec" id="csRe">Yenile</button><button class="sec" id="csClose">Kapat</button></div>
+    </div>
     <button class="go" id="go">Rota oluştur</button>
     <div class="row"><button class="sec" id="clr">Temizle</button></div>
     <div id="status"></div>
@@ -108,6 +126,11 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
       <label for="city" style="margin-top:10px">Varsayılan ilçe</label>
       <input id="city">
       <div class="row"><button class="sec" id="shopReset">Dükkân konumunu sıfırla</button></div>
+      <label for="zUrl" style="margin-top:10px">Zemtos adresi (ÇiçekSepeti siparişleri için)</label>
+      <input id="zUrl" placeholder="https://….trycloudflare.com" autocomplete="off">
+      <label for="zKey" style="margin-top:10px">Kurye anahtarı</label>
+      <input id="zKey" type="password" autocomplete="off">
+      <p class="hint">Bunları elle yazmana gerek yok: dükkândan gelen "KahrimanYol bağlantısı" linkine bir kez dokununca kendiliğinden kaydedilir. Zemtos adresi değişince yeni link gelir.</p>
     </details>
   </section>
   <section class="card" id="res" hidden>
@@ -300,6 +323,7 @@ function drawMap(fit){
   r.stops.forEach((p,k)=>L.marker([p.lat,p.lon],{icon:pin(done[p.k]?'✓':k+1)}).bindPopup(esc((p.ord?p.ord+' · ':'')+p.label)).addTo(layer));
   if(fit)map.fitBounds(L.latLngBounds(seq.map(p=>[p.lat,p.lon])),{padding:[30,30]});
 }
+function csWho(p){if(!p.ord)return null;const info=store.get('csInfo',{});for(const o of p.ord.split('/'))if(info[o])return info[o];return null}
 function renderList(){
   const r=route,n=r.stops.filter(p=>done[p.k]).length;
   $('km').textContent=(r.dist/1000).toFixed(1).replace('.',',')+' km';
@@ -310,7 +334,7 @@ function renderList(){
   const row=(n,cls,t,sub,end)=>`<li class="${cls}"><div class="n${cls==='s'?' s':''}">${n}</div><div class="t">${t}${sub?`<small>${sub}</small>`:''}</div>${end||''}</li>`;
   $('list').innerHTML=`<li style="display:block;border:0;padding:0"><div class="prog"><i style="width:${r.stops.length?n/r.stops.length*100:0}%"></i></div></li>`
     +row('D','s','Dükkândan çık','')
-    +r.stops.map((p,k)=>{const d=done[p.k];const t=(p.ord?`<span class="ord">${esc(p.ord)}</span>`:'')+esc(p.label);
+    +r.stops.map((p,k)=>{const d=done[p.k];const ci=csWho(p);const t=(p.ord?`<span class="ord">${esc(p.ord)}</span>`:'')+esc(p.label)+(ci&&!d?`<br><span class="tel">${esc(ci.n)}${ci.t?' · '+esc(ci.t):''}</span>${ci.p?` <a class="tel" href="tel:0${esc(ci.p.replace(/\D/g,'').replace(/^(90|0)/,''))}">📞 Ara</a>`:''}`:'');
       return d?row('✓','done',t,`Teslim edildi ${hm(d.t)}${d.code&&d.code!==p.ord?' · kod '+esc(d.code):''} <button class="undo" data-undo="${esc(p.k)}">Geri al</button>`,'')
               :row(k+1,'',t,p.exact?'':'⚠ Yaklaşık konum: kontrol et',yx(p))}).join('')
     +row('D','s','Dükkâna dön','')
@@ -512,6 +536,73 @@ $('go').onclick=async()=>{
   }catch(e){status(e.message||'Bir hata oluştu, tekrar dene.',1)}
   $('go').disabled=false;
 };
+
+// ---- ÇiçekSepeti: bugünün servis aracı siparişleri (Zemtos üzerinden, yalnızca okuma) ----
+// Bağlantı linki: …/kahrimanyol/#zemtos=<adres>&anahtar=<kurye anahtarı> → kaydedilir, adres çubuğundan silinir
+{
+  const h=new URLSearchParams(location.hash.slice(1));
+  if(h.get('zemtos')||h.get('anahtar')){
+    if(h.get('zemtos'))store.set('zUrl',h.get('zemtos').replace(/\/+$/,''));
+    if(h.get('anahtar'))store.set('zKey',h.get('anahtar'));
+    history.replaceState(null,'',location.pathname+location.search);
+    status('Zemtos bağlantısı kaydedildi. Artık ÇiçekSepeti siparişlerini çekebilirsin.');
+  }
+}
+$('zUrl').value=store.get('zUrl','');$('zKey').value=store.get('zKey','');
+$('zUrl').addEventListener('input',()=>store.set('zUrl',$('zUrl').value.trim().replace(/\/+$/,'')));
+$('zKey').addEventListener('input',()=>store.set('zKey',$('zKey').value.trim()));
+let csOrders=[],csSel=new Set(),csIlce=store.get('csIlce','');
+const csMsg=(t,bad)=>{$('csMsg').textContent=t;$('csMsg').className=bad?'bad':''};
+const csOrd=o=>o.orderId+'/'+o.orderItemId;
+const csAdr=o=>[String(o.address||'').replace(/\s+/g,' ').trim(),o.region,o.district,/stanbul/i.test(o.city||'')?'İstanbul':o.city].filter(Boolean).join(', ');
+const csInList=()=>{const v=$('adr').value;return o=>v.includes(String(o.orderItemId))};
+function csRender(){
+  const has=csInList(),cnt={};
+  csOrders.forEach(o=>{cnt[o.district]=(cnt[o.district]||0)+1});
+  const ds=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]||a.localeCompare(b,'tr'));
+  if(csIlce&&!cnt[csIlce])csIlce='';
+  $('csChips').innerHTML=`<button data-d="" class="${csIlce?'':'on'}">Hepsi (${csOrders.length})</button>`+ds.map(d=>`<button data-d="${esc(d)}" class="${d===csIlce?'on':''}">${esc(d)} (${cnt[d]})</button>`).join('');
+  const vis=csOrders.filter(o=>!csIlce||o.district===csIlce);
+  $('csList').innerHTML=vis.map(o=>{const i=has(o);return `<label class="${i?'in':''}"><input type="checkbox" data-id="${o.orderItemId}" ${csSel.has(String(o.orderItemId))?'checked':''} ${i?'disabled':''}><span><b>${esc(o.recipient||'')}</b>${o.company?' · '+esc(o.company):''} <span class="ord">${esc(o.orderItemId)}</span><small>${esc(csAdr(o))}</small><small>${esc(o.status||'')}${o.deliveryTime?' · '+esc(o.deliveryTime):''}${i?' · listede var':''}</small></span></label>`}).join('')||'<p class="hint">Bu ilçede sipariş yok.</p>';
+  $('csAdd').textContent=csSel.size?`Seçilen ${csSel.size} siparişi listeye ekle`:'Seçilenleri listeye ekle';
+}
+async function csLoad(refresh){
+  const u=store.get('zUrl',''),k=store.get('zKey','');
+  $('csBox').hidden=false;
+  if(!u||!k){csMsg('Zemtos bağlantısı yok. Dükkândan "KahrimanYol bağlantısı" linkini iste ya da Ayarlar\'a adres ve anahtarı yaz.',1);$('csList').innerHTML='';$('csChips').innerHTML='';return}
+  csMsg('Siparişler alınıyor… (ilk seferde 1 dakika sürebilir)');$('csBtn').disabled=$('csRe').disabled=true;
+  try{
+    const r=await fetch(u+'/api/kurye/siparisler'+(refresh?'?refresh=1':''),{headers:{'X-Kurye-Anahtari':k},cache:'no-store'});
+    if(r.status===401)throw new Error('Kurye anahtarı geçersiz. Dükkândan yeni bağlantı linki iste.');
+    if(!r.ok)throw new Error('Zemtos cevap vermedi ('+r.status+'). Adres değişmiş olabilir: dükkândan yeni link iste.');
+    const j=await r.json();
+    csOrders=j.orders||[];
+    const info=store.get('csInfo',{});
+    if(info.day!==j.day){for(const x in info)delete info[x];info.day=j.day}
+    csOrders.forEach(o=>{info[o.orderItemId]={n:o.recipient||'',p:o.phone||'',t:o.deliveryTime||''}});
+    store.set('csInfo',info);
+    const t=j.at?new Date(j.at).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}):'';
+    csMsg(csOrders.length?`Bugün teslim edilecek ${csOrders.length} servis siparişi (ÇiçekSepeti, ${t} itibarıyla). İlçeni seç, götüreceklerini işaretle.`:'Bugün teslim edilecek servis siparişi yok.',!!j.error);
+    if(j.error)csMsg('ÇiçekSepeti hatası: '+j.error,1);
+    csRender();
+  }catch(e){csMsg(e.name==='TypeError'?'Zemtos\'a ulaşılamadı. İnternetini kontrol et; adres değiştiyse dükkândan yeni link iste.':e.message,1)}
+  $('csBtn').disabled=$('csRe').disabled=false;
+}
+$('csBtn').onclick=()=>csLoad(false);
+$('csRe').onclick=()=>csLoad(true);
+$('csClose').onclick=()=>{$('csBox').hidden=true};
+$('csChips').onclick=e=>{const b=e.target.closest('button');if(!b)return;csIlce=b.dataset.d;store.set('csIlce',csIlce);csRender()};
+$('csList').onchange=e=>{const id=e.target.dataset.id;if(!id)return;e.target.checked?csSel.add(id):csSel.delete(id);csRender()};
+$('csAll').onclick=()=>{const has=csInList();csOrders.filter(o=>(!csIlce||o.district===csIlce)&&!has(o)).forEach(o=>csSel.add(String(o.orderItemId)));csRender()};
+$('csNone').onclick=()=>{csSel.clear();csRender()};
+$('csAdd').onclick=()=>{
+  const has=csInList(),pick=csOrders.filter(o=>csSel.has(String(o.orderItemId))&&!has(o));
+  if(!pick.length){csMsg('Önce sipariş seç.',1);return}
+  const ta=$('adr');ta.value=ta.value.replace(/\s+$/,'')+(ta.value.trim()?'\n':'')+pick.map(o=>csOrd(o)+' - '+csAdr(o)).join('\n');
+  store.set('adr',ta.value);csSel.clear();$('csBox').hidden=true;
+  status(`${pick.length} ÇiçekSepeti siparişi eklendi. Kontrol edip Rota oluştur'a bas.`);
+};
+
 }
 </script>
 </body>
