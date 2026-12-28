@@ -85,6 +85,14 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{background:var(--g2);color:var(--ink);font-weight:500;font-size:14px;min-height:36px;padding:4px 10px;border-radius:8px;text-align:left}
 .cam{background:var(--g);color:#fff;width:100%;margin-top:8px}
+.lbl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.lbl label{margin:0}
+.mini{min-height:36px;font-size:14px;padding:0 10px;flex:none}
+#listBox{margin-top:12px}
+#listBox>summary{list-style:none;display:flex;align-items:center;gap:10px;background:var(--g2);color:var(--g);border-radius:12px;padding:10px 14px;min-height:48px;font-size:15px}
+#listBox>summary::-webkit-details-marker{display:none}
+#listBox>summary::after{content:'▾';margin-left:auto;font-size:18px}
+#listBox[open]>summary::after{content:'▴'}
+#listSum small{display:block;font-weight:500;color:var(--mut);font-size:13px}
 .cs{background:#c2185b;color:#fff;width:100%;margin-top:8px}
 #csBox{margin-top:10px;border:1.5px solid #cfd8d4;border-radius:12px;padding:10px;display:grid;gap:8px}
 #csChips button.on{background:var(--g);color:#fff}
@@ -101,7 +109,7 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
 <main>
 <div>
   <section class="card">
-    <label for="adr">Teslimat adresleri (her satıra bir adres)</label>
+    <div class="lbl"><label for="adr">Teslimat adresleri (her satıra bir adres)</label><button class="sec mini" id="adrDel">🗑 Hepsini sil</button></div>
     <textarea id="adr" placeholder="Örn:&#10;Denizköşkler Mah. Gümüşsuyu Cad. No:12&#10;Merkez Mah. Reşitpaşa Cad. 5&#10;Ambarlı Mah. Petrol Cad. No 30" autocomplete="off" aria-controls="sug"></textarea>
     <ul id="sug" class="sug" role="listbox" aria-label="Adres önerileri" hidden></ul>
     <p class="hint"><b>Etiketteki barkodun altındaki numarayı adresin başına yaz:</b> <i>469037673 - Talatpaşa Mah. 1000. Sk. No 47</i>. Paneldeki diğer numarayı da eklemek istersen: <i>423937342/469037673 - …</i>. Teslimatta paketin barkodu okutulunca o durak ✓ olur. Yazarken alttan öneri seç: konum tam nokta olarak kaydedilir. İlçe yazmazsan sona otomatik eklenir. Yandex ya da Google Maps konum linki veya "40.99, 28.72" gibi koordinat da yapıştırabilirsin.</p>
@@ -135,7 +143,7 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
   </section>
   <section class="card" id="res" hidden>
     <div class="sum"><div><b id="km">–</b><span>toplam yol</span></div><div><b id="min">–</b><span>tahmini sürüş</span></div><div><b id="cnt">–</b><span>teslimat</span></div></div>
-    <ol id="list"></ol>
+    <details id="listBox"><summary id="listSum">Rotadaki siparişler</summary><ol id="list"></ol></details>
     <div id="links"></div>
     <button class="big" id="scanBtn">📷 Teslimat okut</button>
     <div class="row"><button class="sec" id="restBtn">Kalan duraklarla Yandex'te aç</button><button class="sec" id="repBtn">Teslim raporunu paylaş</button></div>
@@ -302,10 +310,12 @@ async function osrmTrip(pts){
   return {order:pos,dist:j.trips[0].distance,dur:j.trips[0].duration,geom:j.trips[0].geometry.coordinates.map(([x,y])=>[y,x])};
 }
 // Yandex Haritalar rota linki (rtext: enlem,boylam~enlem,boylam…)
+// Yandex bir linkte en fazla 10 nokta kabul ediyor (başlangıç dahil); fazlası bölümlere ayrılır, her bölüm öncekinin bittiği yerden başlar
+const YX_MAX=10;
 function ymLinks(seq){
   const f=p=>p.lat.toFixed(6)+','+p.lon.toFixed(6),out=[];
-  for(let i=0;i<seq.length-1;i+=19){
-    const part=seq.slice(i,Math.min(i+20,seq.length));
+  for(let i=0;i<seq.length-1;i+=YX_MAX-1){
+    const part=seq.slice(i,Math.min(i+YX_MAX,seq.length));
     out.push('https://yandex.com.tr/maps/?rtt=auto&rtext='+part.map(f).join('~'));
   }
   return out;
@@ -326,6 +336,8 @@ function drawMap(fit){
 function csWho(p){if(!p.ord)return null;const info=store.get('csInfo',{});for(const o of p.ord.split('/'))if(info[o])return info[o];return null}
 function renderList(){
   const r=route,n=r.stops.filter(p=>done[p.k]).length;
+  {const ni=r.stops.findIndex(p=>!done[p.k]),nx=r.stops[ni];
+   $('listSum').innerHTML=`<span>📋 Rotadaki siparişler (${r.stops.length})${r.miss.length?` · <span class="bad">${r.miss.length} bulunamadı</span>`:''}<small>${nx?`Sıradaki: ${ni+1}. ${esc(nx.label)}`:'Hepsi teslim edildi ✓'}</small></span>`;}
   $('km').textContent=(r.dist/1000).toFixed(1).replace('.',',')+' km';
   $('min').textContent=Math.round(r.dur/60)+' dk';
   $('cnt').innerHTML=`${n}<small style="font-size:16px">/${r.stops.length}</small>`;
@@ -353,7 +365,9 @@ function findStop(code){
 $('restBtn').onclick=()=>{
   if(!route)return;const rest=route.stops.filter(p=>!done[p.k]);
   const f=p=>p.lat.toFixed(6)+','+p.lon.toFixed(6);
-  window.open('https://yandex.com.tr/maps/?rtt=auto&rtext=~'+[...rest.slice(0,18),route.shop].map(f).join('~'),'_blank');
+  // boş başlangıç (konumum) da bir nokta: kalan durak 8'den fazlaysa ilk 9 durak, değilse duraklar + dükkân
+  const pts=rest.length>YX_MAX-2?rest.slice(0,YX_MAX-1):[...rest,route.shop];
+  window.open('https://yandex.com.tr/maps/?rtt=auto&rtext=~'+pts.map(f).join('~'),'_blank');
 };
 // Gün sonu raporu
 $('repBtn').onclick=async()=>{
@@ -537,6 +551,11 @@ $('go').onclick=async()=>{
   $('go').disabled=false;
 };
 
+// Adresleri hepsini sil (rota ve teslim kayıtları kalır)
+$('adrDel').onclick=()=>{if(!$('adr').value.trim())return;if(!confirm('Kutudaki tüm adresler silinsin mi?'))return;$('adr').value='';store.set('adr','');hideSug();status('Adresler silindi.')};
+// Rota listesi açılır menü: açık/kapalı durumu hatırlanır
+$('listBox').open=store.get('listOpen',false);
+$('listBox').addEventListener('toggle',()=>store.set('listOpen',$('listBox').open));
 // ---- ÇiçekSepeti: bugünün servis aracı siparişleri (Zemtos üzerinden, yalnızca okuma) ----
 // Bağlantı linki: …/kahrimanyol/#zemtos=<adres>&anahtar=<kurye anahtarı> → kaydedilir, adres çubuğundan silinir
 {
