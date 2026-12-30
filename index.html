@@ -7,7 +7,6 @@
 <meta name="theme-color" content="#0f4c3a">
 <title>KahrimanYol</title>
 <meta name="apple-mobile-web-app-title" content="KahrimanYol">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{--g:#0f4c3a;--g2:#e8f3ee;--acc:#ff7a1a;--ink:#14201b;--mut:#5d6b65;--bad:#c62828}
@@ -181,7 +180,6 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
   </div>
 </div>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -192,18 +190,106 @@ $('city').value=store.get('city','Avcılar, İstanbul');
 $('adr').value=store.get('adr','');
 ['shop','city','adr'].forEach(k=>$(k).addEventListener('input',()=>{store.set(k,$(k).value);if(k==='shop')store.set('shopPt',null)}));
 
-const map=L.map('map',{zoomControl:true}).setView([40.98,28.72],13);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-let layer=L.layerGroup().addTo(map);
-const pin=(n,s)=>L.divIcon({className:'',html:`<div class="pin${s?' s':''}">${n}</div>`,iconSize:[30,30],iconAnchor:[15,15]});
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const status=(t,bad)=>{$('status').textContent=t;$('status').className=bad?'bad':''};
 
+// ---- Harita: Google (anahtar yalnız aligtmz.github.io ve yerel deneme adresinde çalışır), açılamazsa OpenStreetMap/Leaflet ----
+// Google kuralı: Google'dan bulunan konumlar Google haritasında gösterilmeli; bu yüzden harita da Google.
+const GKEY='AIzaSyCMqbHFZGXT2ULSmOA-TupCX61v246FaAw';
+const IST={south:40.80,west:27.95,north:41.60,east:29.95};
+// Çizim listesi motordan bağımsız tutulur; motor hazır olunca (ya da değişince) yeniden çizilir
+const MP={items:[],lastFit:null,eng:null,hold:null,
+  clear(){this.items=[];this.render()},
+  line(pts,dash){this.items.push({t:'l',pts,dash});this.render()},
+  mark(lat,lon,txt,s,pop){this.items.push({t:'m',lat,lon,txt:String(txt),s,pop});this.render()},
+  fit(pts){this.lastFit=pts;this.needFit=true;this.render()},
+  render(){if(!this.eng)return;clearTimeout(this._t);this._t=setTimeout(()=>{this.eng.draw(this.items);if(this.needFit&&this.lastFit&&this.lastFit.length){this.eng.fit(this.lastFit);this.needFit=false}},0)},
+  use(e){this.eng=e;this.needFit=!!this.lastFit;this.render()}
+};
+let gOK=false,gDone,lastHold=0;const gWait=new Promise(r=>gDone=r);
+const onHold=(lat,lon)=>{if(Date.now()-lastHold<1500)return;lastHold=Date.now();MP.hold&&MP.hold(lat,lon)};
+function gEngine(){
+  const g=google.maps;
+  const m=new g.Map($('map'),{center:{lat:40.98,lng:28.72},zoom:13,mapTypeControl:false,streetViewControl:false,fullscreenControl:false,clickableIcons:false,gestureHandling:'greedy'});
+  const iw=new g.InfoWindow();
+  class Pin extends g.OverlayView{
+    constructor(p){super();this.p=p}
+    onAdd(){const d=this.d=document.createElement('div'),p=this.p;d.className='pin'+(p.s?' s':'');d.textContent=p.txt;
+      d.style.cssText='position:absolute;transform:translate(-50%,-50%);cursor:pointer';
+      if(p.pop)d.addEventListener('click',e=>{e.stopPropagation();iw.setContent(esc(p.pop));iw.setPosition({lat:p.lat,lng:p.lon});iw.open(m)});
+      this.getPanes().overlayMouseTarget.appendChild(d)}
+    draw(){const pt=this.getProjection().fromLatLngToDivPixel(new g.LatLng(this.p.lat,this.p.lon));if(pt){this.d.style.left=pt.x+'px';this.d.style.top=pt.y+'px'}}
+    onRemove(){this.d.remove()}
+  }
+  // Uzun basış (telefon) ve sağ tık (bilgisayar): dükkânı taşı
+  let ht=null;
+  m.addListener('contextmenu',e=>onHold(e.latLng.lat(),e.latLng.lng()));
+  m.addListener('mousedown',e=>{clearTimeout(ht);ht=setTimeout(()=>onHold(e.latLng.lat(),e.latLng.lng()),700)});
+  ['mouseup','dragstart','zoom_changed'].forEach(ev=>m.addListener(ev,()=>clearTimeout(ht)));
+  let objs=[];
+  return {
+    draw(items){objs.forEach(o=>o.setMap(null));objs=items.map(it=>{
+      if(it.t==='l'){const path=it.pts.map(p=>({lat:p[0],lng:p[1]}));
+        return new g.Polyline(it.dash?{path,map:m,strokeOpacity:0,icons:[{icon:{path:'M 0,-1 0,1',strokeOpacity:.9,strokeColor:'#0f4c3a',scale:3},offset:'0',repeat:'14px'}]}:{path,map:m,strokeColor:'#0f4c3a',strokeWeight:5,strokeOpacity:.85})}
+      const o=new Pin(it);o.setMap(m);return o})},
+    fit(pts){const b=new g.LatLngBounds();pts.forEach(p=>b.extend({lat:p[0],lng:p[1]}));m.fitBounds(b,30)}
+  };
+}
+function lEngine(){
+  const m=L.map('map',{zoomControl:true}).setView([40.98,28.72],13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);
+  const lay=L.layerGroup().addTo(m);
+  m.on('contextmenu',e=>onHold(e.latlng.lat,e.latlng.lng));
+  return {
+    draw(items){lay.clearLayers();items.forEach(it=>{
+      if(it.t==='l'){L.polyline(it.pts,it.dash?{color:'#0f4c3a',weight:4,dashArray:'8 8'}:{color:'#0f4c3a',weight:5,opacity:.85}).addTo(lay);return}
+      const mk=L.marker([it.lat,it.lon],{icon:L.divIcon({className:'',html:`<div class="pin${it.s?' s':''}">${esc(it.txt)}</div>`,iconSize:[30,30],iconAnchor:[15,15]})}).addTo(lay);
+      if(it.pop)mk.bindPopup(esc(it.pop))})},
+    fit(pts){m.fitBounds(L.latLngBounds(pts),{padding:[30,30]})}
+  };
+}
+let lLoading=null;
+function useLeaflet(why){
+  gOK=false;gDone();
+  if(lLoading)return lLoading;
+  console.warn('[harita] OpenStreetMap kullanılıyor:',why);
+  const old=$('map'),nw=old.cloneNode(false);old.replaceWith(nw); // Google'ın bıraktıklarını temizle
+  const css=document.createElement('link');css.rel='stylesheet';css.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(css);
+  lLoading=loadScript('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js').then(()=>MP.use(lEngine())).catch(()=>status('Harita yüklenemedi. İnterneti kontrol et.',1));
+  return lLoading;
+}
+window.gm_authFailure=()=>useLeaflet('Google anahtarı reddedildi');
+window.krGReady=()=>{if(lLoading)return;try{MP.use(gEngine());gOK=true;gDone()}catch(e){useLeaflet(e.message)}};
+{const gs=document.createElement('script');gs.async=true;gs.onerror=()=>useLeaflet('Google yüklenemedi');
+ gs.src=`https://maps.googleapis.com/maps/api/js?key=${GKEY}&v=weekly&language=tr&region=TR&loading=async&callback=krGReady`;document.head.appendChild(gs)}
+setTimeout(()=>{if(!MP.eng&&!lLoading)useLeaflet('Google 12 sn içinde açılmadı')},12000);
+// Google adres bulma: sonuçlar telefonda 29 gün saklanır (Google en çok 30 güne izin veriyor), aynı adres için tekrar ücretli istek yok
+let gGeo=null;
+async function googleGeo(q){
+  await Promise.race([gWait,sleep(12000)]);
+  if(!gOK)return undefined;
+  const gc=store.get('ggeo',{}),now=Date.now(),hit=gc[q],TTL=29*864e5;
+  if(hit&&now-hit.t<TTL)return hit.v;
+  // Güvenlik: bir telefon günde en çok 300 Google adres sorgusu yapar (hata yüzünden durmadan sorgu atmasın); aşılırsa o gün OpenStreetMap
+  const gd=new Date().toDateString(),gn=store.get('gcount',{d:'',n:0});if(gn.d!==gd){gn.d=gd;gn.n=0}
+  if(gn.n>=300){console.warn('[google adres] günlük sınır doldu');return undefined}
+  gn.n++;store.set('gcount',gn);
+  gGeo=gGeo||new google.maps.Geocoder();
+  let res;
+  try{res=(await gGeo.geocode({address:q,region:'tr',bounds:IST,componentRestrictions:{country:'TR'}})).results||[]}
+  catch(e){if(e&&e.code==='ZERO_RESULTS')res=[];else{console.warn('[google adres]',e&&e.code);return undefined}}
+  const r=res[0];let v=null;
+  if(r){const la=r.geometry.location.lat(),lo=r.geometry.location.lng();
+    if(la>IST.south&&la<IST.north&&lo>IST.west&&lo<IST.east)v={lat:la,lon:lo,name:r.formatted_address,exact:['ROOFTOP','RANGE_INTERPOLATED'].includes(r.geometry.location_type),src:'google'}}
+  for(const k in gc)if(now-gc[k].t>TTL)delete gc[k];
+  gc[q]={t:now,v};store.set('ggeo',gc);return v;
+}
+
 // Dükkânı uzun basışla taşı
-map.on('contextmenu',e=>{store.set('shopPt',{lat:e.latlng.lat,lon:e.latlng.lng,name:'Dükkân (haritadan seçildi)'});status('Dükkân konumu kaydedildi. Rotayı yeniden oluştur.');L.marker(e.latlng,{icon:pin('D',1)}).addTo(layer)});
+MP.hold=(lat,lon)=>{store.set('shopPt',{lat,lon,name:'Dükkân (haritadan seçildi)'});status('Dükkân konumu kaydedildi. Rotayı yeniden oluştur.');MP.mark(lat,lon,'D',1,'Dükkân')};
 $('shopReset').onclick=()=>{store.set('shopPt',null);status('Dükkân konumu sıfırlandı.')};
-$('clr').onclick=()=>{$('adr').value='';store.set('adr','');store.set('route',null);store.set('done',{});route=null;done={};layer.clearLayers();$('res').hidden=true;status('')};
+$('clr').onclick=()=>{$('adr').value='';store.set('adr','');store.set('route',null);store.set('done',{});route=null;done={};MP.clear();$('res').hidden=true;status('')};
 
 // Koordinat, Google Maps ya da Yandex linki
 function parseCoords(s){
@@ -285,6 +371,7 @@ $('sug').addEventListener('pointerdown',e=>{const li=e.target.closest('li');if(l
 async function geocode(a){
   const pk=picked[a.trim()];if(pk)return pk;
   const c=parseCoords(a);if(c)return c;
+  const g=await googleGeo(withCity(a));if(g)return g; // önce Google; bulamazsa ya da açılamazsa OpenStreetMap
   const vs=variants(a);
   for(let i=0;i<vs.length;i++){const v=await nominatim(vs[i]);if(v)return {...v,exact:i===0}}
   return null;
@@ -326,12 +413,11 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+
 const hm=t=>new Date(t).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});
 let route=store.get('route',null),done=store.get('done',{});
 function drawMap(fit){
-  layer.clearLayers();const r=route,seq=[r.shop,...r.stops,r.shop];
-  if(r.geom)L.polyline(r.geom,{color:'#0f4c3a',weight:5,opacity:.85}).addTo(layer);
-  else L.polyline(seq.map(p=>[p.lat,p.lon]),{color:'#0f4c3a',weight:4,dashArray:'8 8'}).addTo(layer);
-  L.marker([r.shop.lat,r.shop.lon],{icon:pin('D',1)}).bindPopup('Dükkân').addTo(layer);
-  r.stops.forEach((p,k)=>L.marker([p.lat,p.lon],{icon:pin(done[p.k]?'✓':k+1)}).bindPopup(esc((p.ord?p.ord+' · ':'')+p.label)).addTo(layer));
-  if(fit)map.fitBounds(L.latLngBounds(seq.map(p=>[p.lat,p.lon])),{padding:[30,30]});
+  const r=route,seq=[r.shop,...r.stops,r.shop];MP.clear();
+  if(r.geom)MP.line(r.geom,false);else MP.line(seq.map(p=>[p.lat,p.lon]),true);
+  MP.mark(r.shop.lat,r.shop.lon,'D',1,'Dükkân');
+  r.stops.forEach((p,k)=>MP.mark(p.lat,p.lon,done[p.k]?'✓':k+1,0,(p.ord?p.ord+' · ':'')+p.label));
+  if(fit)MP.fit(seq.map(p=>[p.lat,p.lon]));
 }
 function csWho(p){if(!p.ord)return null;const info=store.get('csInfo',{});for(const o of p.ord.split('/'))if(info[o])return info[o];return null}
 function renderList(){
@@ -527,7 +613,7 @@ $('ocrClose1').onclick=ocrClose;$('ocrClose2').onclick=ocrClose;
 $('go').onclick=async()=>{
   const lines=$('adr').value.split('\n').map(s=>s.trim()).filter(Boolean);
   if(!lines.length){status('Önce en az bir adres yaz.',1);return}
-  $('go').disabled=true;layer.clearLayers();$('res').hidden=true;
+  $('go').disabled=true;MP.clear();$('res').hidden=true;
   try{
     let shop=store.get('shopPt',null);
     if(!shop){status('Dükkân konumu bulunuyor…');shop=await geocode($('shop').value);if(!shop)throw new Error('Dükkân adresi bulunamadı. Ayarlar\'dan düzelt ya da haritada uzun basarak işaretle.');store.set('shopPt',shop)}
