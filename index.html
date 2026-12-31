@@ -106,6 +106,13 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
 #adrCards .t{flex:1;min-width:0;line-height:1.35}
 #adrCards .t b{display:block}
 #adrCards .t small{display:block;color:var(--mut);font-size:14px}
+#adrCards .t{cursor:pointer}
+#adrCards .ac.ed{background:#fff;border-color:#9fd3bf;box-shadow:0 0 0 2px #d8efe6}
+#adrCards .ac.ed .t{cursor:auto}
+#adrCards .ace{min-height:84px;font-size:16px;padding:8px}
+#adrCards .acb{display:flex;gap:6px;margin-top:6px}
+#adrCards .acb button{flex:1;min-height:40px;margin:0}
+#adrCards .pe{flex:none;width:34px;min-height:34px;padding:0;border-radius:8px;background:#fff;border:1px solid #cfd8d4;font-size:15px}
 #adrCards .x{flex:none;width:34px;min-height:34px;padding:0;border-radius:8px;background:#fff;color:#b33;border:1px solid #e3c9c9;font-size:16px}
 .tel{display:inline-block;margin-top:2px;font-weight:600;color:var(--g)}
 </style>
@@ -115,7 +122,7 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
 <main>
 <div>
   <section class="card">
-    <div class="lbl"><label for="adr">Teslimat adresleri <span id="adrN"></span></label><span style="display:flex;gap:6px"><button class="sec mini" id="adrEdit">✏️ Düzenle</button><button class="sec mini" id="adrDel">🗑 Hepsini sil</button></span></div>
+    <div class="lbl"><label for="adr">Teslimat adresleri <span id="adrN"></span></label><span style="display:flex;gap:6px"><button class="sec mini" id="adrEdit">➕ Adres yaz</button><button class="sec mini" id="adrDel">🗑 Hepsini sil</button></span></div>
     <div id="adrCards"></div>
     <textarea id="adr" placeholder="Örn:&#10;Denizköşkler Mah. Gümüşsuyu Cad. No:12&#10;Merkez Mah. Reşitpaşa Cad. 5&#10;Ambarlı Mah. Petrol Cad. No 30" autocomplete="off" aria-controls="sug"></textarea>
     <ul id="sug" class="sug" role="listbox" aria-label="Adres önerileri" hidden></ul>
@@ -199,18 +206,45 @@ $('city').value=store.get('city','Avcılar, İstanbul');
 $('adr').value=store.get('adr','');
 ['shop','city','adr'].forEach(k=>$(k).addEventListener('input',()=>{store.set(k,$(k).value);if(k==='shop')store.set('shopPt',null)}));
 // Adres kartları: kutudaki satırlar okunaklı liste olarak gösterilir; kutu "Yaz / düzenle" ile açılır
-let adrEditOn=false;
+let adrEditOn=false,acEdit=-1,sugTa=null;
+const adrLines=()=>$('adr').value.split('\n').map(x=>x.trim()).filter(Boolean);
+function sugHome(){const g=$('sug');if(g.parentNode!==$('adr').parentNode){$('adr').after(g);hideSug()}sugTa=null}
 function adrCards(){
-  const ta=$('adr'),lines=ta.value.split('\n').map(x=>x.trim()).filter(Boolean),info=store.get('csInfo',{});
+  const ta=$('adr'),lines=adrLines(),info=store.get('csInfo',{});
+  sugHome();if(acEdit>=lines.length)acEdit=-1;
   $('adrCards').innerHTML=lines.map((l,i)=>{const p=splitOrd(l);let w=null;if(p.ord)for(const o of p.ord.split('/'))if(info[o]){w=info[o];break}
-    return `<div class="ac"><span class="n">${i+1}</span><div class="t">${w&&w.n?`<b>${esc(w.n)}${w.t?' · '+esc(w.t):''}</b>`:''}${p.ord?`<span class="ord">${esc(p.ord)}</span>`:''}${w&&w.n?`<small>${esc(p.addr)}</small>`:esc(p.addr)}</div><button class="x" data-i="${i}" aria-label="${i+1}. adresi sil">✕</button></div>`}).join('');
+    const head=w&&w.n?`<b>${esc(w.n)}${w.t?' · '+esc(w.t):''}</b>`:'';
+    if(i===acEdit)return `<div class="ac ed"><span class="n">${i+1}</span><div class="t">${head}<textarea class="ace" aria-label="${i+1}. adres">${esc(l)}</textarea><div class="acb"><button class="go" data-save="${i}">Kaydet</button><button class="sec" data-cancel="1">Vazgeç</button></div></div></div>`;
+    return `<div class="ac"><span class="n">${i+1}</span><div class="t" data-ed="${i}">${head}${p.ord?`<span class="ord">${esc(p.ord)}</span>`:''}${head?`<small>${esc(p.addr)}</small>`:esc(p.addr)}</div><button class="pe" data-ed="${i}" aria-label="${i+1}. adresi düzenle">✏️</button><button class="x" data-i="${i}" aria-label="${i+1}. adresi sil">✕</button></div>`}).join('');
+  const ed=$('adrCards').querySelector('.ace');
+  if(ed){sugTa=ed;ed.parentNode.querySelector('.acb').before($('sug'));ed.focus();ed.setSelectionRange(ed.value.length,ed.value.length);
+    ed.addEventListener('input',()=>{clearTimeout(sugT);sugT=setTimeout(suggest,300)});
+    ed.addEventListener('keydown',e=>{
+      if(!$('sug').hidden){if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=sugItems.length;sugIdx=e.key==='ArrowDown'?(sugIdx+1)%n:(sugIdx-1+n)%n;renderSug();return}
+        if(e.key==='Enter'&&sugIdx>=0){e.preventDefault();chooseSug(sugIdx);return}if(e.key==='Escape'){hideSug();return}}
+      if(e.key==='Enter'){e.preventDefault();acSave()}else if(e.key==='Escape'){acEdit=-1;adrCards()}});
+    ed.addEventListener('blur',()=>setTimeout(hideSug,200));}
   const show=adrEditOn||!lines.length;
-  ta.hidden=!show;$('adrEdit').textContent=show&&lines.length?'✓ Bitti':'✏️ Düzenle';$('adrEdit').hidden=!lines.length;
+  ta.hidden=!show;$('adrEdit').textContent=show&&lines.length?'✓ Bitti':'➕ Adres yaz';$('adrEdit').hidden=!lines.length;
   $('adrCards').hidden=!lines.length;
   $('adrN').textContent=lines.length?`(${lines.length})`:'(her satıra bir adres)';
 }
-$('adrCards').onclick=e=>{const b=e.target.closest('.x');if(!b)return;const ta=$('adr'),lines=ta.value.split('\n').map(x=>x.trim()).filter(Boolean);lines.splice(+b.dataset.i,1);ta.value=lines.join('\n');store.set('adr',ta.value);adrCards()};
-$('adrEdit').onclick=()=>{adrEditOn=!adrEditOn;adrCards();if(adrEditOn){const ta=$('adr');ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}else hideSug()};
+function acSave(){
+  const ed=$('adrCards').querySelector('.ace');if(!ed||acEdit<0)return;
+  const v=ed.value.replace(/\s*\n\s*/g,', ').trim(),lines=adrLines(),i=acEdit;
+  if(v)lines[i]=v;else lines.splice(i,1);
+  acEdit=-1;$('adr').value=lines.join('\n');store.set('adr',$('adr').value);adrCards();
+  status(v?`${i+1}. adres güncellendi.`:`${i+1}. adres silindi.`);
+}
+$('adrCards').onclick=e=>{
+  if(e.target.closest('textarea,.sug'))return;
+  const x=e.target.closest('.x');
+  if(x){acEdit=-1;const ta=$('adr'),lines=adrLines();lines.splice(+x.dataset.i,1);ta.value=lines.join('\n');store.set('adr',ta.value);adrCards();return}
+  if(e.target.closest('[data-save]')){acSave();return}
+  if(e.target.closest('[data-cancel]')){acEdit=-1;adrCards();return}
+  const d=e.target.closest('[data-ed]');if(d&&!e.target.closest('a')){acEdit=+d.dataset.ed;adrEditOn=false;adrCards()}
+};
+$('adrEdit').onclick=()=>{adrEditOn=!adrEditOn;acEdit=-1;adrCards();if(adrEditOn){const ta=$('adr');ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}else hideSug()};
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -347,7 +381,7 @@ function splitOrd(line){const m=line.match(/^\s*((?:#?\d{6,}\s*[\/+,]\s*)*#?\d{6
 const picked=store.get('picked',{});
 const DOORNO=/\b(no|numara)\s*[:.]?\s*\d+\s*[a-zA-Z]?(\s*\/\s*\d+)?\b/i;
 let sugT,sugSeq=0,sugItems=[],sugIdx=-1;
-function curLine(){const ta=$('adr'),v=ta.value,p=ta.selectionStart;const s=v.lastIndexOf('\n',p-1)+1;let e=v.indexOf('\n',p);if(e<0)e=v.length;return {s,e,text:v.slice(s,e)}}
+function curLine(){const ta=sugTa||$('adr'),v=ta.value,p=ta.selectionStart;const s=v.lastIndexOf('\n',p-1)+1;let e=v.indexOf('\n',p);if(e<0)e=v.length;return {s,e,text:v.slice(s,e)}}
 function hideSug(){sugSeq++;$('sug').hidden=true;$('sug').innerHTML='';sugItems=[];sugIdx=-1}
 function renderSug(){
   $('sug').innerHTML=sugItems.map((x,i)=>`<li role="option" data-i="${i}" aria-selected="${i===sugIdx}" class="${i===sugIdx?'on':''}">${esc(x.main)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</li>`).join('');
@@ -372,11 +406,11 @@ async function suggest(){
 }
 function chooseSug(i){
   const x=sugItems[i];if(!x)return;
-  const ta=$('adr'),L=curLine(),door=x.hn?null:L.text.match(DOORNO);
+  const ta=sugTa||$('adr'),L=curLine(),door=x.hn?null:L.text.match(DOORNO);
   const pre=splitOrd(L.text).ord;const label=x.main+(door?' '+door[0].replace(/\s+/g,' '):'')+(x.sub?', '+x.sub:'');
   const full=(pre?pre+' - ':'')+label;ta.value=ta.value.slice(0,L.s)+full+ta.value.slice(L.e);
   const end=L.s+full.length;ta.setSelectionRange(end,end);ta.focus();
-  store.set('adr',ta.value);adrCards();
+  if(ta.id==='adr'){store.set('adr',ta.value);adrCards()}
   picked[label]={lat:x.lat,lon:x.lon,name:label,exact:true};store.set('picked',picked);
   hideSug();
 }
