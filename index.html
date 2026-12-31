@@ -84,7 +84,7 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{background:var(--g2);color:var(--ink);font-weight:500;font-size:14px;min-height:36px;padding:4px 10px;border-radius:8px;text-align:left}
 .cam{background:var(--g);color:#fff;width:100%;margin-top:8px}
-.lbl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.lbl label{margin:0}
+.lbl{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;margin-bottom:6px}#adrN{color:var(--mut);font-weight:400}.lbl label{margin:0}
 .mini{min-height:36px;font-size:14px;padding:0 10px;flex:none}
 #listBox{margin-top:12px}
 #listBox>summary{list-style:none;display:flex;align-items:center;gap:10px;background:var(--g2);color:var(--g);border-radius:12px;padding:10px 14px;min-height:48px;font-size:15px}
@@ -100,6 +100,13 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
 #csList label.in{opacity:.55}
 #csList input{width:22px;height:22px;flex:none;margin-top:1px}
 #csList small{display:block;color:var(--mut)}
+#adrCards{display:grid;gap:6px;margin-bottom:8px}
+#adrCards .ac{display:flex;gap:8px;align-items:flex-start;background:#f6f9f8;border:1px solid #dfe7e3;border-radius:10px;padding:8px 8px 8px 10px}
+#adrCards .n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--g);color:#fff;font-weight:700;font-size:13px;display:grid;place-items:center;margin-top:1px}
+#adrCards .t{flex:1;min-width:0;line-height:1.35}
+#adrCards .t b{display:block}
+#adrCards .t small{display:block;color:var(--mut);font-size:14px}
+#adrCards .x{flex:none;width:34px;min-height:34px;padding:0;border-radius:8px;background:#fff;color:#b33;border:1px solid #e3c9c9;font-size:16px}
 .tel{display:inline-block;margin-top:2px;font-weight:600;color:var(--g)}
 </style>
 </head>
@@ -108,7 +115,8 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
 <main>
 <div>
   <section class="card">
-    <div class="lbl"><label for="adr">Teslimat adresleri (her satıra bir adres)</label><button class="sec mini" id="adrDel">🗑 Hepsini sil</button></div>
+    <div class="lbl"><label for="adr">Teslimat adresleri <span id="adrN"></span></label><span style="display:flex;gap:6px"><button class="sec mini" id="adrEdit">✏️ Düzenle</button><button class="sec mini" id="adrDel">🗑 Hepsini sil</button></span></div>
+    <div id="adrCards"></div>
     <textarea id="adr" placeholder="Örn:&#10;Denizköşkler Mah. Gümüşsuyu Cad. No:12&#10;Merkez Mah. Reşitpaşa Cad. 5&#10;Ambarlı Mah. Petrol Cad. No 30" autocomplete="off" aria-controls="sug"></textarea>
     <ul id="sug" class="sug" role="listbox" aria-label="Adres önerileri" hidden></ul>
     <p class="hint"><b>Etiketteki barkodun altındaki numarayı adresin başına yaz:</b> <i>469037673 - Talatpaşa Mah. 1000. Sk. No 47</i>. Paneldeki diğer numarayı da eklemek istersen: <i>423937342/469037673 - …</i>. Teslimatta paketin barkodu okutulunca o durak ✓ olur. Yazarken alttan öneri seç: konum tam nokta olarak kaydedilir. İlçe yazmazsan sona otomatik eklenir. Yandex ya da Google Maps konum linki veya "40.99, 28.72" gibi koordinat da yapıştırabilirsin.</p>
@@ -145,6 +153,7 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
     <details id="listBox"><summary id="listSum">Rotadaki siparişler</summary><ol id="list"></ol></details>
     <div id="links"></div>
     <button class="big" id="scanBtn">📷 Teslimat okut</button>
+    <button class="cs" id="shareBtn" style="background:#1565c0">📤 Rotayı kuryeye gönder</button>
     <div class="row"><button class="sec" id="restBtn">Kalan duraklarla Yandex'te aç</button><button class="sec" id="repBtn">Teslim raporunu paylaş</button></div>
   </section>
 </div>
@@ -189,6 +198,19 @@ $('shop').value=store.get('shop',DEF_SHOP);
 $('city').value=store.get('city','Avcılar, İstanbul');
 $('adr').value=store.get('adr','');
 ['shop','city','adr'].forEach(k=>$(k).addEventListener('input',()=>{store.set(k,$(k).value);if(k==='shop')store.set('shopPt',null)}));
+// Adres kartları: kutudaki satırlar okunaklı liste olarak gösterilir; kutu "Yaz / düzenle" ile açılır
+let adrEditOn=false;
+function adrCards(){
+  const ta=$('adr'),lines=ta.value.split('\n').map(x=>x.trim()).filter(Boolean),info=store.get('csInfo',{});
+  $('adrCards').innerHTML=lines.map((l,i)=>{const p=splitOrd(l);let w=null;if(p.ord)for(const o of p.ord.split('/'))if(info[o]){w=info[o];break}
+    return `<div class="ac"><span class="n">${i+1}</span><div class="t">${w&&w.n?`<b>${esc(w.n)}${w.t?' · '+esc(w.t):''}</b>`:''}${p.ord?`<span class="ord">${esc(p.ord)}</span>`:''}${w&&w.n?`<small>${esc(p.addr)}</small>`:esc(p.addr)}</div><button class="x" data-i="${i}" aria-label="${i+1}. adresi sil">✕</button></div>`}).join('');
+  const show=adrEditOn||!lines.length;
+  ta.hidden=!show;$('adrEdit').textContent=show&&lines.length?'✓ Bitti':'✏️ Düzenle';$('adrEdit').hidden=!lines.length;
+  $('adrCards').hidden=!lines.length;
+  $('adrN').textContent=lines.length?`(${lines.length})`:'(her satıra bir adres)';
+}
+$('adrCards').onclick=e=>{const b=e.target.closest('.x');if(!b)return;const ta=$('adr'),lines=ta.value.split('\n').map(x=>x.trim()).filter(Boolean);lines.splice(+b.dataset.i,1);ta.value=lines.join('\n');store.set('adr',ta.value);adrCards()};
+$('adrEdit').onclick=()=>{adrEditOn=!adrEditOn;adrCards();if(adrEditOn){const ta=$('adr');ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}else hideSug()};
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -289,7 +311,7 @@ async function googleGeo(q){
 // Dükkânı uzun basışla taşı
 MP.hold=(lat,lon)=>{store.set('shopPt',{lat,lon,name:'Dükkân (haritadan seçildi)'});status('Dükkân konumu kaydedildi. Rotayı yeniden oluştur.');MP.mark(lat,lon,'D',1,'Dükkân')};
 $('shopReset').onclick=()=>{store.set('shopPt',null);status('Dükkân konumu sıfırlandı.')};
-$('clr').onclick=()=>{$('adr').value='';store.set('adr','');store.set('route',null);store.set('done',{});route=null;done={};MP.clear();$('res').hidden=true;status('')};
+$('clr').onclick=()=>{$('adr').value='';store.set('adr','');adrCards();store.set('route',null);store.set('done',{});route=null;done={};MP.clear();$('res').hidden=true;status('')};
 
 // Koordinat, Google Maps ya da Yandex linki
 function parseCoords(s){
@@ -354,7 +376,7 @@ function chooseSug(i){
   const pre=splitOrd(L.text).ord;const label=x.main+(door?' '+door[0].replace(/\s+/g,' '):'')+(x.sub?', '+x.sub:'');
   const full=(pre?pre+' - ':'')+label;ta.value=ta.value.slice(0,L.s)+full+ta.value.slice(L.e);
   const end=L.s+full.length;ta.setSelectionRange(end,end);ta.focus();
-  store.set('adr',ta.value);
+  store.set('adr',ta.value);adrCards();
   picked[label]={lat:x.lat,lon:x.lon,name:label,exact:true};store.set('picked',picked);
   hideSug();
 }
@@ -366,6 +388,7 @@ $('adr').addEventListener('keydown',e=>{
   else if(e.key==='Escape')hideSug();
 });
 $('adr').addEventListener('blur',()=>setTimeout(hideSug,200));
+$('adr').addEventListener('input',()=>{if(adrEditOn)adrCards()});
 $('sug').addEventListener('pointerdown',e=>{const li=e.target.closest('li');if(li){e.preventDefault();chooseSug(+li.dataset.i)}});
 
 async function geocode(a){
@@ -423,7 +446,7 @@ function csWho(p){if(!p.ord)return null;const info=store.get('csInfo',{});for(co
 function renderList(){
   const r=route,n=r.stops.filter(p=>done[p.k]).length;
   {const ni=r.stops.findIndex(p=>!done[p.k]),nx=r.stops[ni];
-   $('listSum').innerHTML=`<span>📋 Rotadaki siparişler (${r.stops.length})${r.miss.length?` · <span class="bad">${r.miss.length} bulunamadı</span>`:''}<small>${nx?`Sıradaki: ${ni+1}. ${esc(nx.label)}`:'Hepsi teslim edildi ✓'}</small></span>`;}
+   $('listSum').innerHTML=`<span>📋 ${r.name?'Rota: '+esc(r.name)+' · ':''}Rotadaki siparişler (${r.stops.length})${r.miss.length?` · <span class="bad">${r.miss.length} bulunamadı</span>`:''}<small>${nx?`Sıradaki: ${ni+1}. ${esc(nx.label)}`:'Hepsi teslim edildi ✓'}</small></span>`;}
   $('km').textContent=(r.dist/1000).toFixed(1).replace('.',',')+' km';
   $('min').textContent=Math.round(r.dur/60)+' dk';
   $('cnt').innerHTML=`${n}<small style="font-size:16px">/${r.stops.length}</small>`;
@@ -526,7 +549,41 @@ function stopScan(){
 $('scanBtn').onclick=startScan;$('scanClose').onclick=stopScan;
 $('manBtn').onclick=()=>{const n=$('manNo').value.trim();if(n){lastCode='';onCode(n);$('manNo').value=''}};
 $('manNo').addEventListener('keydown',e=>{if(e.key==='Enter')$('manBtn').click()});
-if(route&&route.day===today()&&route.stops&&route.stops.length){setTimeout(()=>{showRoute(true);status('Bugünün rotası yüklendi.')},0)}
+// ---- Rotayı kuryeye gönder: rota linkin içinde (#rota=…), sunucuya gitmez ----
+const b64u=u8=>{let b='';for(let i=0;i<u8.length;i+=8192)b+=String.fromCharCode(...u8.subarray(i,i+8192));return btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const u8b=t=>{t=t.replace(/-/g,'+').replace(/_/g,'/');const b=atob(t);return Uint8Array.from(b,c=>c.charCodeAt(0))};
+async function zip(str){const u=new TextEncoder().encode(str);if(!window.CompressionStream)return 'j'+b64u(u);return 'z'+b64u(new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()))}
+async function unzip(t){const u=u8b(t.slice(1));if(t[0]==='j')return new TextDecoder().decode(u);return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()}
+const r6=x=>Math.round(x*1e6)/1e6;
+$('shareBtn').onclick=async()=>{
+  if(!route)return;
+  const nm=prompt('Rotanın adı (örn. kuryenin adı):',route.name||'');if(nm===null)return;
+  route.name=nm.trim();store.set('route',route);renderList();
+  const info=store.get('csInfo',{});
+  const who=p=>{if(p.ord)for(const o of p.ord.split('/'))if(info[o])return info[o];return null};
+  const data={v:1,n:route.name,h:[r6(route.shop.lat),r6(route.shop.lon)],d:Math.round(route.dist),u:Math.round(route.dur),m:route.miss,
+    p:route.stops.map(p=>{const w=who(p);return [r6(p.lat),r6(p.lon),p.label,p.ord||'',p.exact?1:0,w?w.n:'',w?w.p:'',w?w.t:'']})};
+  const url=location.origin+location.pathname+'#rota='+await zip(JSON.stringify(data));
+  const txt=`🛵 KahrimanYol rotası${route.name?': '+route.name:''} (${route.stops.length} durak). Linke dokun, rota hazır açılır:`;
+  try{if(navigator.share){await navigator.share({title:'KahrimanYol rotası',text:txt,url});return}}catch(e){if(e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(url);status('Rota linki kopyalandı. WhatsApp\'ta kuryeye yapıştırıp gönder.')}catch(e){}
+  window.open('https://wa.me/?text='+encodeURIComponent(txt+'\n'+url),'_blank');
+};
+async function rotaFromHash(){
+  const h=new URLSearchParams(location.hash.slice(1)),t=h.get('rota');if(!t)return false;
+  history.replaceState(null,'',location.pathname+location.search);
+  let d;try{d=JSON.parse(await unzip(t))}catch(e){status('Rota linki bozuk ya da eksik kopyalanmış. Dükkândan linki tekrar iste.',1);return false}
+  if(route&&route.day===today()&&route.stops.some(p=>!done[p.k])&&!confirm(`Yeni rota geldi${d.n?' ('+d.n+')':''}. Şu anki rotanın yerine geçsin mi?`))return false;
+  const info=store.get('csInfo',{});if(info.day!==today()){for(const x in info)delete info[x];info.day=today()}
+  route={day:today(),name:d.n||'',shop:{lat:d.h[0],lon:d.h[1],name:'Dükkân'},dist:d.d,dur:d.u,miss:d.m||[],geom:null,
+    stops:d.p.map((x,k)=>{const ord=x[3]||'';if(ord&&x[5])info[ord.split('/').pop()]={n:x[5],p:x[6]||'',t:x[7]||''};return {k:(ord||'s'+k)+'|'+k,ord,label:x[2],lat:x[0],lon:x[1],exact:!!x[4]}})};
+  store.set('csInfo',info);done={};store.set('done',done);store.set('route',route);
+  showRoute(true);status(`${d.n?d.n+' rotası':'Rota'} yüklendi: ${route.stops.length} durak. "Yandex'te başlat"a bas.`);
+  if(innerWidth<900)$('res').scrollIntoView({behavior:'smooth'});
+  return true;
+}
+rotaFromHash().then(ok=>{if(!ok&&route&&route.day===today()&&route.stops&&route.stops.length){showRoute(true);status('Bugünün rotası yüklendi.')}});
+window.addEventListener('hashchange',()=>{if(location.hash.includes('rota='))rotaFromHash()});
 
 // ---- Etiketten adres okuma (Tesseract OCR, Türkçe) ----
 let ocrStream=null,ocrWorker=null,ocrCount=0;
@@ -602,7 +659,7 @@ function ocrAdd(){
   const no=$('ocrNo').value.replace(/\D/g,''),ad=$('ocrAdr').value.replace(/\s*\n\s*/g,', ').trim();
   if(!ad){om('Adres boş. Önce adresi yaz ya da satırlardan seç.');return false}
   const ta=$('adr'),line=(no?no+' - ':'')+ad;
-  ta.value=ta.value.replace(/\s+$/,'')+(ta.value.trim()?'\n':'')+line;store.set('adr',ta.value);ocrCount++;return true;
+  ta.value=ta.value.replace(/\s+$/,'')+(ta.value.trim()?'\n':'')+line;store.set('adr',ta.value);adrCards();ocrCount++;return true;
 }
 $('ocrBtn').onclick=ocrOpen;
 $('ocrAddNext').onclick=()=>{if(ocrAdd())ocrOpen()};
@@ -638,7 +695,7 @@ $('go').onclick=async()=>{
 };
 
 // Adresleri hepsini sil (rota ve teslim kayıtları kalır)
-$('adrDel').onclick=()=>{if(!$('adr').value.trim())return;if(!confirm('Kutudaki tüm adresler silinsin mi?'))return;$('adr').value='';store.set('adr','');hideSug();status('Adresler silindi.')};
+$('adrDel').onclick=()=>{if(!$('adr').value.trim())return;if(!confirm('Kutudaki tüm adresler silinsin mi?'))return;$('adr').value='';store.set('adr','');adrCards();hideSug();status('Adresler silindi.')};
 // Rota listesi açılır menü: açık/kapalı durumu hatırlanır
 $('listBox').open=store.get('listOpen',false);
 $('listBox').addEventListener('toggle',()=>store.set('listOpen',$('listBox').open));
@@ -704,9 +761,10 @@ $('csAdd').onclick=()=>{
   const has=csInList(),pick=csOrders.filter(o=>csSel.has(String(o.orderItemId))&&!has(o));
   if(!pick.length){csMsg('Önce sipariş seç.',1);return}
   const ta=$('adr');ta.value=ta.value.replace(/\s+$/,'')+(ta.value.trim()?'\n':'')+pick.map(o=>csOrd(o)+' - '+csAdr(o)).join('\n');
-  store.set('adr',ta.value);csSel.clear();$('csBox').hidden=true;
+  store.set('adr',ta.value);adrCards();csSel.clear();$('csBox').hidden=true;
   status(`${pick.length} ÇiçekSepeti siparişi eklendi. Kontrol edip Rota oluştur'a bas.`);
 };
+adrCards();
 
 }
 </script>
