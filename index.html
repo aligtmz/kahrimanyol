@@ -44,7 +44,7 @@ li a{color:var(--g);font-weight:600;font-size:14px;white-space:nowrap}
 .gm{display:block;text-align:center;background:var(--g);color:#fff;text-decoration:none;border-radius:12px;padding:13px;font-weight:700;margin-top:8px}
 .pin{width:30px;height:30px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font:800 14px Inter,sans-serif;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .pin.s{background:var(--acc)}
-.sug{list-style:none;margin:4px 0 0;padding:0;border:1.5px solid #cfd8d4;border-radius:10px;background:#fff;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,.08)}
+.sug{list-style:none;margin:4px 0 0;padding:0;max-height:min(330px,48vh);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;border:1.5px solid #cfd8d4;border-radius:10px;background:#fff;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,.08)}
 .sug li{padding:10px 12px;border-top:1px solid #edf1ef;cursor:pointer;font-size:15px;line-height:1.3}
 .sug li:first-child{border-top:0}
 .sug li small{display:block;color:var(--mut);font-size:13px}
@@ -95,6 +95,10 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
 .cs{background:#c2185b;color:#fff;width:100%;margin-top:8px}
 #csBox{margin-top:10px;border:1.5px solid #cfd8d4;border-radius:12px;padding:10px;display:grid;gap:8px}
 #csChips button.on{background:var(--g);color:#fff}
+.seg{display:flex;gap:0;border:1.5px solid #c2185b;border-radius:10px;overflow:hidden}
+.seg button{flex:1;margin:0;min-height:40px;border-radius:0;background:#fff;color:#c2185b;font-weight:600;font-size:14px;padding:4px 6px}
+.seg button+button{border-left:1.5px solid #c2185b}
+.seg button.on{background:#c2185b;color:#fff}
 #csList{max-height:50vh;overflow:auto;display:grid;gap:4px}
 #csList label{display:flex;gap:10px;align-items:flex-start;font-weight:500;font-size:14px;margin:0;padding:8px;border-radius:8px;background:#f6f8f7;line-height:1.3}
 #csList label.in{opacity:.55}
@@ -131,6 +135,7 @@ li.done .t small{text-decoration:none;color:#2e7d32;font-weight:600}
     <button class="cs" id="csBtn">🌸 ÇiçekSepeti'nden bugünün siparişlerini çek</button>
     <div id="csBox" hidden>
       <div id="csMsg"></div>
+      <div class="seg" id="csDur" role="group" aria-label="Sipariş durumu"></div>
       <div class="chips" id="csChips"></div>
       <div class="row" style="margin:0"><button class="sec" id="csAll">Görünenlerin hepsini seç</button><button class="sec" id="csNone">Seçimi kaldır</button></div>
       <div id="csList"></div>
@@ -223,7 +228,7 @@ function adrCards(){
       if(!$('sug').hidden){if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=sugItems.length;sugIdx=e.key==='ArrowDown'?(sugIdx+1)%n:(sugIdx-1+n)%n;renderSug();return}
         if(e.key==='Enter'&&sugIdx>=0){e.preventDefault();chooseSug(sugIdx);return}if(e.key==='Escape'){hideSug();return}}
       if(e.key==='Enter'){e.preventDefault();acSave()}else if(e.key==='Escape'){acEdit=-1;adrCards()}});
-    ed.addEventListener('blur',()=>setTimeout(hideSug,200));}
+    ed.addEventListener('blur',sugBlur);}
   const show=adrEditOn||!lines.length;
   ta.hidden=!show;$('adrEdit').textContent=show&&lines.length?'✓ Bitti':'➕ Adres yaz';$('adrEdit').hidden=!lines.length;
   $('adrCards').hidden=!lines.length;
@@ -410,7 +415,7 @@ function chooseSug(i){
   const pre=splitOrd(L.text).ord;const label=x.main+(door?' '+door[0].replace(/\s+/g,' '):'')+(x.sub?', '+x.sub:'');
   const full=(pre?pre+' - ':'')+label;ta.value=ta.value.slice(0,L.s)+full+ta.value.slice(L.e);
   const end=L.s+full.length;ta.setSelectionRange(end,end);ta.focus();
-  if(ta.id==='adr'){store.set('adr',ta.value);adrCards()}
+  ta.focus();if(ta.id==='adr'){store.set('adr',ta.value);adrCards()}
   picked[label]={lat:x.lat,lon:x.lon,name:label,exact:true};store.set('picked',picked);
   hideSug();
 }
@@ -421,9 +426,18 @@ $('adr').addEventListener('keydown',e=>{
   else if(e.key==='Enter'&&sugIdx>=0){e.preventDefault();chooseSug(sugIdx)}
   else if(e.key==='Escape')hideSug();
 });
-$('adr').addEventListener('blur',()=>setTimeout(hideSug,200));
+$('adr').addEventListener('blur',sugBlur);
 $('adr').addEventListener('input',()=>{if(adrEditOn)adrCards()});
-$('sug').addEventListener('pointerdown',e=>{const li=e.target.closest('li');if(li){e.preventDefault();chooseSug(+li.dataset.i)}});
+// Öneri seçimi parmak kalkınca: kaydırma için dokunmak seçmez (10 px'ten fazla kayarsa ya da tarayıcı kaydırmaya geçerse seçim yok)
+let sugPD=null,sugTouchAt=0;
+function sugBlur(){setTimeout(()=>{if(!sugPD&&Date.now()-sugTouchAt>600)hideSug()},250)}
+$('sug').addEventListener('pointerdown',e=>{const li=e.target.closest('li');sugTouchAt=Date.now();if(e.pointerType==='mouse')e.preventDefault();sugPD=li?{i:+li.dataset.i,x:e.clientX,y:e.clientY,st:$('sug').scrollTop,sy:scrollY}:null});
+$('sug').addEventListener('pointermove',e=>{if(sugPD&&Math.hypot(e.clientX-sugPD.x,e.clientY-sugPD.y)>10)sugPD.moved=true});
+$('sug').addEventListener('pointercancel',()=>{sugPD=null;sugTouchAt=Date.now()});
+$('sug').addEventListener('scroll',()=>{if(sugPD)sugPD.moved=true;sugTouchAt=Date.now()});
+$('sug').addEventListener('pointerup',e=>{sugTouchAt=Date.now();const p=sugPD;sugPD=null;if(!p||p.moved||Math.abs(scrollY-p.sy)>5||Math.abs($('sug').scrollTop-p.st)>5)return;const li=e.target.closest('li');if(li&&+li.dataset.i===p.i){e.preventDefault();chooseSug(p.i)}});
+// öneri listesi dışına dokununca kapanır
+document.addEventListener('pointerdown',e=>{if($('sug').hidden||e.target.closest('#sug')||e.target===(sugTa||$('adr')))return;hideSug()});
 
 async function geocode(a){
   const pk=picked[a.trim()];if(pk)return pk;
@@ -747,19 +761,25 @@ $('listBox').addEventListener('toggle',()=>store.set('listOpen',$('listBox').ope
 $('zUrl').value=store.get('zUrl','');$('zKey').value=store.get('zKey','');
 $('zUrl').addEventListener('input',()=>store.set('zUrl',$('zUrl').value.trim().replace(/\/+$/,'')));
 $('zKey').addEventListener('input',()=>store.set('zKey',$('zKey').value.trim()));
-let csOrders=[],csSel=new Set(),csIlce=store.get('csIlce','');
+let csOrders=[],csSel=new Set(),csIlce=store.get('csIlce',''),csDur=store.get('csDurum','yeni');
+// Durum seçimi: Yeni / Hazırlanıyor / Hepsi (Zemtos'tan ikisi birden gelir, burada süzülür)
+const csIsYeni=o=>o.statusId===1,csIsHaz=o=>o.status==='Hazırlanıyor';
+const csDurOk=o=>csDur==='hepsi'?(csIsYeni(o)||csIsHaz(o)):csDur==='hazirlaniyor'?csIsHaz(o):csIsYeni(o);
+const csShown=()=>csOrders.filter(csDurOk);
 const csMsg=(t,bad)=>{$('csMsg').textContent=t;$('csMsg').className=bad?'bad':''};
 const csOrd=o=>o.orderId+'/'+o.orderItemId;
 const csAdr=o=>[String(o.address||'').replace(/\s+/g,' ').trim(),o.region,o.district,/stanbul/i.test(o.city||'')?'İstanbul':o.city].filter(Boolean).join(', ');
 const csInList=()=>{const v=$('adr').value;return o=>v.includes(String(o.orderItemId))};
 function csRender(){
-  const has=csInList(),cnt={};
-  csOrders.forEach(o=>{cnt[o.district]=(cnt[o.district]||0)+1});
+  const has=csInList(),cnt={},all=csShown();
+  const nY=csOrders.filter(csIsYeni).length,nH=csOrders.filter(csIsHaz).length;
+  $('csDur').innerHTML=[['yeni','Yeni',nY],['hazirlaniyor','Hazırlanıyor',nH],['hepsi','Hepsi',nY+nH]].map(([k,t,n])=>`<button data-k="${k}" class="${csDur===k?'on':''}" aria-pressed="${csDur===k}">${t} (${n})</button>`).join('');
+  all.forEach(o=>{cnt[o.district]=(cnt[o.district]||0)+1});
   const ds=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]||a.localeCompare(b,'tr'));
   if(csIlce&&!cnt[csIlce])csIlce='';
-  $('csChips').innerHTML=`<button data-d="" class="${csIlce?'':'on'}">Hepsi (${csOrders.length})</button>`+ds.map(d=>`<button data-d="${esc(d)}" class="${d===csIlce?'on':''}">${esc(d)} (${cnt[d]})</button>`).join('');
-  const vis=csOrders.filter(o=>!csIlce||o.district===csIlce);
-  $('csList').innerHTML=vis.map(o=>{const i=has(o);return `<label class="${i?'in':''}"><input type="checkbox" data-id="${o.orderItemId}" ${csSel.has(String(o.orderItemId))?'checked':''} ${i?'disabled':''}><span><b>${esc(o.recipient||'')}</b>${o.company?' · '+esc(o.company):''} <span class="ord">${esc(o.orderItemId)}</span><small>${esc(csAdr(o))}</small><small>${esc(o.status||'')}${o.deliveryTime?' · '+esc(o.deliveryTime):''}${i?' · listede var':''}</small></span></label>`}).join('')||'<p class="hint">Bu ilçede sipariş yok.</p>';
+  $('csChips').innerHTML=`<button data-d="" class="${csIlce?'':'on'}">Tüm ilçeler (${all.length})</button>`+ds.map(d=>`<button data-d="${esc(d)}" class="${d===csIlce?'on':''}">${esc(d)} (${cnt[d]})</button>`).join('');
+  const vis=all.filter(o=>!csIlce||o.district===csIlce);
+  $('csList').innerHTML=vis.map(o=>{const i=has(o);return `<label class="${i?'in':''}"><input type="checkbox" data-id="${o.orderItemId}" ${csSel.has(String(o.orderItemId))?'checked':''} ${i?'disabled':''}><span><b>${esc(o.recipient||'')}</b>${o.company?' · '+esc(o.company):''} <span class="ord">${esc(o.orderItemId)}</span><small>${esc(csAdr(o))}</small><small>${esc(o.status||'')}${o.deliveryTime?' · '+esc(o.deliveryTime):''}${i?' · listede var':''}</small></span></label>`}).join('')||`<p class="hint">${all.length?'Bu ilçede sipariş yok.':'Bu aşamada sipariş yok.'}</p>`;
   $('csAdd').textContent=csSel.size?`Seçilen ${csSel.size} siparişi listeye ekle`:'Seçilenleri listeye ekle';
 }
 async function csLoad(refresh){
@@ -768,7 +788,7 @@ async function csLoad(refresh){
   if(!u||!k){csMsg('Zemtos bağlantısı yok. Dükkândan "KahrimanYol bağlantısı" linkini iste ya da Ayarlar\'a adres ve anahtarı yaz.',1);$('csList').innerHTML='';$('csChips').innerHTML='';return}
   csMsg('Siparişler alınıyor… (ilk seferde 1 dakika sürebilir)');$('csBtn').disabled=$('csRe').disabled=true;
   try{
-    const r=await fetch(u+'/api/kurye/siparisler'+(refresh?'?refresh=1':''),{headers:{'X-Kurye-Anahtari':k},cache:'no-store'});
+    const r=await fetch(u+'/api/kurye/siparisler?durum=hepsi'+(refresh?'&refresh=1':''),{headers:{'X-Kurye-Anahtari':k},cache:'no-store'});
     if(r.status===401)throw new Error('Kurye anahtarı geçersiz. Dükkândan yeni bağlantı linki iste.');
     if(!r.ok)throw new Error('Zemtos cevap vermedi ('+r.status+'). Adres değişmiş olabilir: dükkândan yeni link iste.');
     const j=await r.json();
@@ -778,7 +798,7 @@ async function csLoad(refresh){
     csOrders.forEach(o=>{info[o.orderItemId]={n:o.recipient||'',p:o.phone||'',t:o.deliveryTime||''}});
     store.set('csInfo',info);
     const t=j.at?new Date(j.at).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}):'';
-    csMsg(csOrders.length?`Bugün teslim edilecek ${csOrders.length} servis siparişi (ÇiçekSepeti, ${t} itibarıyla). İlçeni seç, götüreceklerini işaretle.`:'Bugün teslim edilecek servis siparişi yok.',!!j.error);
+    csMsg(csOrders.length?`Bugün teslim edilecek ${csOrders.length} servis siparişi (ÇiçekSepeti, ${t} itibarıyla). Aşamayı ve ilçeni seç, götüreceklerini işaretle.`:'Bugün teslim edilecek servis siparişi yok.',!!j.error);
     if(j.error)csMsg('ÇiçekSepeti hatası: '+j.error,1);
     csRender();
   }catch(e){csMsg(e.name==='TypeError'?'Zemtos\'a ulaşılamadı. İnternetini kontrol et; adres değiştiyse dükkândan yeni link iste.':e.message,1)}
@@ -787,9 +807,10 @@ async function csLoad(refresh){
 $('csBtn').onclick=()=>csLoad(false);
 $('csRe').onclick=()=>csLoad(true);
 $('csClose').onclick=()=>{$('csBox').hidden=true};
+$('csDur').onclick=e=>{const b=e.target.closest('button');if(!b)return;csDur=b.dataset.k;store.set('csDurum',csDur);csRender()};
 $('csChips').onclick=e=>{const b=e.target.closest('button');if(!b)return;csIlce=b.dataset.d;store.set('csIlce',csIlce);csRender()};
 $('csList').onchange=e=>{const id=e.target.dataset.id;if(!id)return;e.target.checked?csSel.add(id):csSel.delete(id);csRender()};
-$('csAll').onclick=()=>{const has=csInList();csOrders.filter(o=>(!csIlce||o.district===csIlce)&&!has(o)).forEach(o=>csSel.add(String(o.orderItemId)));csRender()};
+$('csAll').onclick=()=>{const has=csInList();csShown().filter(o=>(!csIlce||o.district===csIlce)&&!has(o)).forEach(o=>csSel.add(String(o.orderItemId)));csRender()};
 $('csNone').onclick=()=>{csSel.clear();csRender()};
 $('csAdd').onclick=()=>{
   const has=csInList(),pick=csOrders.filter(o=>csSel.has(String(o.orderItemId))&&!has(o));
