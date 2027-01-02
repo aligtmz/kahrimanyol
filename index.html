@@ -330,7 +330,7 @@ let gGeo=null;
 async function googleGeo(q){
   await Promise.race([gWait,sleep(12000)]);
   if(!gOK)return undefined;
-  const gc=store.get('ggeo',{}),now=Date.now(),hit=gc[q],TTL=29*864e5;
+  const gc=store.get('ggeo2',{}),now=Date.now(),hit=gc[q],TTL=29*864e5;
   if(hit&&now-hit.t<TTL)return hit.v;
   // Güvenlik: bir telefon günde en çok 300 Google adres sorgusu yapar (hata yüzünden durmadan sorgu atmasın); aşılırsa o gün OpenStreetMap
   const gd=new Date().toDateString(),gn=store.get('gcount',{d:'',n:0});if(gn.d!==gd){gn.d=gd;gn.n=0}
@@ -342,9 +342,12 @@ async function googleGeo(q){
   catch(e){if(e&&e.code==='ZERO_RESULTS')res=[];else{console.warn('[google adres]',e&&e.code);return undefined}}
   const r=res[0];let v=null;
   if(r){const la=r.geometry.location.lat(),lo=r.geometry.location.lng();
-    if(la>IST.south&&la<IST.north&&lo>IST.west&&lo<IST.east)v={lat:la,lon:lo,name:r.formatted_address,exact:['ROOFTOP','RANGE_INTERPOLATED'].includes(r.geometry.location_type),src:'google'}}
+    const comp=t=>{const c=(r.address_components||[]).find(c=>c.types.includes(t));return c?c.long_name:''};
+    const area=(r.types||[]).some(t=>/^(neighborhood|administrative_area_level_\d|locality|sublocality.*|political|postal_code)$/.test(t))&&!(r.types||[]).some(t=>/^(street_address|premise|subpremise)$/.test(t));
+    if(la>IST.south&&la<IST.north&&lo>IST.west&&lo<IST.east)v={lat:la,lon:lo,name:r.formatted_address,exact:['ROOFTOP','RANGE_INTERPOLATED'].includes(r.geometry.location_type),src:'google',
+      ilce:comp('administrative_area_level_2'),mah:comp('administrative_area_level_4')||comp('neighborhood'),partial:!!r.partial_match,area}}
   for(const k in gc)if(now-gc[k].t>TTL)delete gc[k];
-  gc[q]={t:now,v};store.set('ggeo',gc);return v;
+  gc[q]={t:now,v};store.set('ggeo2',gc);return v;
 }
 
 // Dükkânı uzun basışla taşı
@@ -359,6 +362,15 @@ function parseCoords(s){
   return m?{lat:+m[1],lon:+m[2],name:'Koordinat',exact:true}:null;
 }
 const lc=s=>s.toLocaleLowerCase('tr');
+// Adresteki beklenen ilçe ve mahalle (kontrol için)
+const IST_ILCE='Adalar Arnavutköy Ataşehir Avcılar Bağcılar Bahçelievler Bakırköy Başakşehir Bayrampaşa Beşiktaş Beykoz Beylikdüzü Beyoğlu Büyükçekmece Çatalca Çekmeköy Esenler Esenyurt Eyüpsultan Fatih Gaziosmanpaşa Güngören Kadıköy Kağıthane Kartal Küçükçekmece Maltepe Pendik Sancaktepe Sarıyer Silivri Sultanbeyli Sultangazi Şile Şişli Tuzla Ümraniye Üsküdar Zeytinburnu'.split(' ');
+const normA=s=>lc(String(s||'')).replace(/\b(mahallesi|mahalle|mah|mh)\b\.?/g,'').replace(/eyüp(sultan)?/g,'eyüp').replace(/[^a-zçğıöşü0-9]/g,'');
+function expArea(a){
+  const parts=String(a).split(',').map(x=>x.trim()).filter(Boolean);let d='',m='';
+  for(let i=parts.length-1;i>=0&&!d;i--){const p=normA(parts[i]);const f=IST_ILCE.find(x=>normA(x)===p);if(f)d=f}
+  for(let i=parts.length-1;i>=0;i--){const mm=parts[i].match(/^(.*?)\s+(mahallesi|mahalle|mah\.?|mh\.?)(\s|$)/i);if(mm&&mm[1].trim()){m=mm[1].trim().split(/\s+/).slice(-4).join(' ');break}}
+  return {d,m};
+}
 function withCity(a){const c=$('city').value.trim();return (!c||lc(a).includes('istanbul')||lc(a).includes(lc(c.split(',')[0])))?a:a+', '+c}
 function variants(a){
   const full=withCity(a),out=[full];
@@ -442,7 +454,20 @@ document.addEventListener('pointerdown',e=>{if($('sug').hidden||e.target.closest
 async function geocode(a){
   const pk=picked[a.trim()];if(pk)return pk;
   const c=parseCoords(a);if(c)return c;
-  const g=await googleGeo(withCity(a));if(g)return g; // önce Google; bulamazsa ya da açılamazsa OpenStreetMap
+  const g=await googleGeo(withCity(a)); // önce Google; bulamazsa ya da açılamazsa OpenStreetMap
+  if(g){
+    // Kontrol: Google'ın bulduğu yer adresteki ilçe/mahallede mi? Anlamsız adres ("sarı binanın yanı") başka semtte bir işyerine eşleşebilir
+    const e=expArea(a),dOk=!e.d||!g.ilce||normA(g.ilce)===normA(e.d),mOk=!e.m||!g.mah||normA(g.mah)===normA(e.m)||normA(g.mah).includes(normA(e.m))||normA(e.m).includes(normA(g.mah));
+    // Google adres yerine yalnız mahalle/ilçe döndüyse (sokak-bina bulunamadı) → "adres anlaşılamadı"
+    if(dOk&&mOk)return g.area?{...g,exact:false,vague:true}:g;
+    console.warn('[adres kontrol] Google başka yer buldu:',g.ilce,g.mah,'beklenen:',e.d,e.m);
+    // Yalnız mahalle adı tutmuyor (sınır / farklı adlandırma olabilir): nokta kalır, yaklaşık sayılır
+    if(dOk)return {...g,exact:false};
+    // İlçe tutmuyor: Google başka semtte bir yer bulmuş → adresteki mahallenin ortası
+    let c=null;try{c=e.m?await nominatim(`${e.m} Mahallesi, ${e.d?e.d+', ':''}İstanbul`):null}catch(x){}
+    if(!c&&e.d)try{c=await nominatim(`${e.d}, İstanbul`)}catch(x){}
+    if(c)return {...c,exact:false,vague:true};
+  }
   const vs=variants(a);
   for(let i=0;i<vs.length;i++){const v=await nominatim(vs[i]);if(v)return {...v,exact:i===0}}
   return null;
@@ -505,7 +530,7 @@ function renderList(){
     +row('D','s','Dükkândan çık','')
     +r.stops.map((p,k)=>{const d=done[p.k];const ci=csWho(p);const t=(p.ord?`<span class="ord">${esc(p.ord)}</span>`:'')+esc(p.label)+(ci&&!d?`<br><span class="tel">${esc(ci.n)}${ci.t?' · '+esc(ci.t):''}</span>${ci.p?` <a class="tel" href="tel:0${esc(ci.p.replace(/\D/g,'').replace(/^(90|0)/,''))}">📞 Ara</a>`:''}`:'');
       return d?row('✓','done',t,`Teslim edildi ${hm(d.t)}${d.code&&d.code!==p.ord?' · kod '+esc(d.code):''} <button class="undo" data-undo="${esc(p.k)}">Geri al</button>`,'')
-              :row(k+1,'',t,p.exact?'':'⚠ Yaklaşık konum: kontrol et',yx(p))}).join('')
+              :row(k+1,'',t,p.exact?'':(p.vague?'⚠ Adres anlaşılamadı: mahallenin ortası gösteriliyor, müşteriyi ara':'⚠ Yaklaşık konum: kontrol et'),yx(p))}).join('')
     +row('D','s','Dükkâna dön','')
     +r.miss.map(m=>`<li><div class="n" style="background:var(--bad)">!</div><div class="t bad">${esc(m)}<small>Bulunamadı: rotaya eklenmedi</small></div></li>`).join('');
   const links=ymLinks([r.shop,...r.stops,r.shop]);
@@ -610,7 +635,7 @@ $('shareBtn').onclick=async()=>{
   const info=store.get('csInfo',{});
   const who=p=>{if(p.ord)for(const o of p.ord.split('/'))if(info[o])return info[o];return null};
   const data={v:1,n:route.name,h:[r6(route.shop.lat),r6(route.shop.lon)],d:Math.round(route.dist),u:Math.round(route.dur),m:route.miss,
-    p:route.stops.map(p=>{const w=who(p);return [r6(p.lat),r6(p.lon),p.label,p.ord||'',p.exact?1:0,w?w.n:'',w?w.p:'',w?w.t:'']})};
+    p:route.stops.map(p=>{const w=who(p);return [r6(p.lat),r6(p.lon),p.label,p.ord||'',p.exact?1:p.vague?2:0,w?w.n:'',w?w.p:'',w?w.t:'']})};
   const url=location.origin+location.pathname+'#rota='+await zip(JSON.stringify(data));
   const txt=`🛵 KahrimanYol rotası${route.name?': '+route.name:''} (${route.stops.length} durak). Linke dokun, rota hazır açılır:`;
   try{if(navigator.share){await navigator.share({title:'KahrimanYol rotası',text:txt,url});return}}catch(e){if(e.name==='AbortError')return}
@@ -624,7 +649,7 @@ async function rotaFromHash(){
   if(route&&route.day===today()&&route.stops.some(p=>!done[p.k])&&!confirm(`Yeni rota geldi${d.n?' ('+d.n+')':''}. Şu anki rotanın yerine geçsin mi?`))return false;
   const info=store.get('csInfo',{});if(info.day!==today()){for(const x in info)delete info[x];info.day=today()}
   route={day:today(),name:d.n||'',shop:{lat:d.h[0],lon:d.h[1],name:'Dükkân'},dist:d.d,dur:d.u,miss:d.m||[],geom:null,
-    stops:d.p.map((x,k)=>{const ord=x[3]||'';if(ord&&x[5])info[ord.split('/').pop()]={n:x[5],p:x[6]||'',t:x[7]||''};return {k:(ord||'s'+k)+'|'+k,ord,label:x[2],lat:x[0],lon:x[1],exact:!!x[4]}})};
+    stops:d.p.map((x,k)=>{const ord=x[3]||'';if(ord&&x[5])info[ord.split('/').pop()]={n:x[5],p:x[6]||'',t:x[7]||''};return {k:(ord||'s'+k)+'|'+k,ord,label:x[2],lat:x[0],lon:x[1],exact:x[4]===1,vague:x[4]===2}})};
   store.set('csInfo',info);done={};store.set('done',done);store.set('route',route);
   showRoute(true);status(`${d.n?d.n+' rotası':'Rota'} yüklendi: ${route.stops.length} durak. "Yandex'te başlat"a bas.`);
   if(innerWidth<900)$('res').scrollIntoView({behavior:'smooth'});
@@ -733,7 +758,7 @@ $('go').onclick=async()=>{
     const pts=[shop,...stops];let tr,approx=false;
     try{tr=await osrmTrip(pts)}catch(e){tr=localTour(pts);approx=true}
     const ordered=tr.order.map(i=>pts[i]);
-    route={day:today(),shop,stops:ordered.map((p,k)=>({k:(p.ord||'s'+k)+'|'+k,ord:p.ord,label:p.label,lat:p.lat,lon:p.lon,exact:p.exact})),miss,dist:tr.dist,dur:tr.dur,geom:tr.geom};
+    route={day:today(),shop,stops:ordered.map((p,k)=>({k:(p.ord||'s'+k)+'|'+k,ord:p.ord,label:p.label,lat:p.lat,lon:p.lon,exact:p.exact,vague:!!p.vague})),miss,dist:tr.dist,dur:tr.dur,geom:tr.geom};
     done={};store.set('done',done);store.set('route',route);
     showRoute(true);
     status(approx?'Yol servisine ulaşılamadı; rota kuş uçuşu mesafeyle hesaplandı.':(miss.length?`${miss.length} adres bulunamadı.`:'Rota hazır.'),approx||miss.length);
